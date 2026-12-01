@@ -74,14 +74,14 @@
 	"dependencies": {
 		"@orkestrel/contract": "^0.0.28",
 		"@orkestrel/emitter": "^0.0.20",
-		"@orkestrel/interpret": "file:C:/Users/mikes/WebstormProjects/scaffold/tmp/packs/orkestrel-interpret-0.0.29.tgz",
+		"@orkestrel/interpret": "^0.0.29",
 		"@orkestrel/reason": "^0.0.23"
 	},
 	"devDependencies": {
 		"@microsoft/api-extractor": "^7.60.2",
 		"@orkestrel/guide": "^0.0.35",
 		"@orkestrel/probe": "^0.0.33",
-		"@orkestrel/scaffold": "^0.0.149",
+		"@orkestrel/scaffold": "^0.0.150",
 		"@orkestrel/test": "^0.0.47",
 		"@types/node": "^26.6.11",
 		"oxfmt": "^0.81.0",

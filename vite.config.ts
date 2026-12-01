@@ -217,6 +217,7 @@ export function guides(override?: UserConfig): UserConfig {
 	return mergeOverride(project, override)
 }
 
+// The laws this package states about its own real tree.
 // Standalone Node proof; reads the tree without a build, install, or service.
 export function tree(override?: UserConfig): UserConfig {
 	const project: UserConfig = {
