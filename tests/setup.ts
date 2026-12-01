@@ -1,7 +1,12 @@
+import type { MatrixCase, MatrixSubject, MatrixValue, StateScenario } from '@orkestrel/test'
 import {
 	briefShape,
+	buildGap,
 	citationShape,
+	createBriefCompiler,
+	createBriefManager,
 	exampleShape,
+	findUnmetRules,
 	gapShape,
 	givenShape,
 	isBrief,
@@ -28,7 +33,7 @@ import {
 	isText,
 	isLine,
 } from '@src/core'
-import { createContract } from '@orkestrel/contract'
+import { attempt, createContract } from '@orkestrel/contract'
 import type {
 	Brief,
 	BriefErrorCode,
@@ -71,7 +76,12 @@ import {
 import { createInterpret } from '@orkestrel/interpret'
 import { numberShape, objectShape } from '@orkestrel/contract'
 import { createQuantitativeDefinition, createReason } from '@orkestrel/reason'
-import { createHostileValues } from '@orkestrel/test'
+import {
+	buildMatrixSubjects,
+	captureError,
+	createHostileValues,
+	filterMatrixDistinct,
+} from '@orkestrel/test'
 
 /** Holds the single rule result the counting and stable engines agree on for a first read. */
 export const FIRST_RULE: RuleResult = Object.freeze({
@@ -982,3 +992,318 @@ export const BRIEF_CONTRACT_CASES = [
 	project: undefined,
 	wire: createContract(row.shape),
 }))
+
+/** Names the readiness condition values used to exhaustively drive the readiness matrix. */
+export const BRIEF_READINESS_AXES: Readonly<Record<string, readonly MatrixValue[]>> = Object.freeze(
+	{
+		blocking: Object.freeze([0, 1]),
+		outcomes: Object.freeze([0, 1]),
+		required: Object.freeze([0, 1]),
+		proofs: Object.freeze([0, 1]),
+		overlaps: Object.freeze([0, 1]),
+		ungranted: Object.freeze([0, 1]),
+		sentences: Object.freeze([0, 1, 2]),
+		verdict: Object.freeze(['met', 'unmet', 'unread', 'missing']),
+	},
+)
+
+/** Maps prose vocabulary in the readiness matrix rationale to required condition columns. */
+export const BRIEF_READINESS_SPOKEN: ReadonlyArray<
+	readonly [pattern: RegExp, fields: readonly string[]]
+> = Object.freeze([
+	[new RegExp('\\bblocking gap', 'iu'), Object.freeze(['blocking'])],
+	[new RegExp('\\boutcomes?\\b', 'iu'), Object.freeze(['outcomes'])],
+	[new RegExp('\\brequired\\b', 'iu'), Object.freeze(['required'])],
+	[new RegExp('\\bproofs?\\b', 'iu'), Object.freeze(['proofs'])],
+	[new RegExp('\\boverlaps?\\b', 'iu'), Object.freeze(['overlaps'])],
+	[new RegExp('\\bungranted\\b', 'iu'), Object.freeze(['ungranted'])],
+	[new RegExp('\\bsentences?\\b', 'iu'), Object.freeze(['sentences'])],
+	[new RegExp('\\bverdict\\b', 'iu'), Object.freeze(['verdict'])],
+])
+
+/** Lists the complete declared lifecycle states of `BriefManager`. */
+export const BRIEF_MANAGER_STATES: readonly string[] = Object.freeze([
+	'empty',
+	'populated',
+	'destroyed',
+])
+
+/** Lists the complete declared operation doors of `BriefManager`. */
+export const BRIEF_MANAGER_EVENTS: readonly string[] = Object.freeze([
+	'addValid',
+	'addInvalid',
+	'removeMatch',
+	'removeAll',
+	'read',
+	'destroy',
+])
+
+/** Lists the initial lifecycle states of `BriefManager`. */
+export const BRIEF_MANAGER_INITIAL: readonly string[] = Object.freeze(['empty'])
+
+/** Lists the terminal lifecycle states of `BriefManager`. */
+export const BRIEF_MANAGER_TERMINAL: readonly string[] = Object.freeze(['destroyed'])
+
+/** Lists the guard assignments checked across every `BriefManager` transition cell. */
+export const BRIEF_MANAGER_GUARDS: readonly MatrixSubject[] = Object.freeze([
+	Object.freeze({ last: true }),
+	Object.freeze({ last: false }),
+])
+
+/** Maps prose vocabulary in the manager matrix rationale to required condition columns. */
+export const BRIEF_MANAGER_SPOKEN: ReadonlyArray<
+	readonly [pattern: RegExp, fields: readonly string[]]
+> = Object.freeze([
+	[new RegExp('\\blast\\b', 'iu'), Object.freeze(['last'])],
+	[new RegExp('\\bempty\\b|\\bpopulated\\b|\\bdestroyed\\b', 'iu'), Object.freeze(['from'])],
+])
+
+/** Builds a real `Brief` matching the measure counts in a readiness matrix subject. */
+export function buildReadinessSubjectBrief(subject: MatrixSubject): Brief {
+	const statement =
+		subject.sentences === 0
+			? ''
+			: subject.sentences === 1
+				? 'Refactor useForm to native browser form APIs.'
+				: 'Refactor useForm. Update its tests.'
+	const overlapRef = buildReference('src/shared.ts', 'shared reference')
+	const authorityRef = buildReference('AGENTS.md', 'project law')
+	const manifest =
+		subject.overlaps === 1
+			? buildManifest({ edit: [overlapRef], locked: [overlapRef] })
+			: buildManifest({
+					read: subject.ungranted === 1 ? [] : [authorityRef],
+					edit: [buildReference('src/browser/composables/useForm.ts', 'implementation')],
+				})
+	const outcomes =
+		subject.outcomes === 0
+			? []
+			: [buildOutcome(1, 'useForm uses native FormData', subject.required === 1)]
+	return buildBrief(buildTask('refactor', 'code', statement), {
+		authority: subject.ungranted === 1 ? [authorityRef] : [],
+		manifest,
+		outcomes,
+		gaps: subject.blocking === 1 ? [buildGap('output', 'Diff or files?', { blocking: true })] : [],
+		proofs: subject.proofs === 1 ? [buildProof('type-check passes', 'npm run check')] : [],
+	})
+}
+
+/** Builds a real `ReasonInterface` producing the verdict conclusion requested by a matrix subject. */
+export function buildReasonerForVerdict(
+	verdict: MatrixValue | undefined,
+): ReasonInterface | undefined {
+	if (verdict === undefined || verdict === 'met') return undefined
+	if (verdict === 'unmet') return buildSilentReason()
+	return createReason({
+		reasoners: [
+			{
+				id: String(verdict),
+				reasoning: 'logical',
+				supports: () => true,
+				validate: () => ({ valid: true, errors: [], warnings: [] }),
+				reason: () => {
+					if (verdict === 'missing') throw new Error('gate failed')
+					return {
+						reasoning: 'logical',
+						faults: [],
+						repairs: [],
+						defaulted: [],
+						conclusion: 'unread',
+						rules: [],
+						count: 0,
+						success: true,
+						trace: [],
+						refusals: [],
+					}
+				},
+			},
+		],
+	})
+}
+
+/** Drives `findUnmetRules` and `BriefCompiler.compile` on one readiness subject. */
+export function observeReadinessSubject(subject: MatrixSubject): MatrixCase {
+	const draft = buildReadinessSubjectBrief(subject)
+	const unmet = findUnmetRules(draft)
+	const reason = buildReasonerForVerdict(subject.verdict)
+	const compiler = createBriefCompiler(reason === undefined ? undefined : { reason })
+	try {
+		const briefing = compiler.compile({
+			task: draft.task,
+			authority: draft.authority,
+			manifest: draft.manifest,
+			outcomes: draft.outcomes,
+			gaps: draft.gaps,
+			proofs: draft.proofs,
+		})
+		return {
+			subject,
+			observed: {
+				emitted: briefing.brief === undefined ? 'blocked' : 'yes',
+				specified: unmet.includes('specified') ? 'unmet' : 'met',
+				aimed: unmet.includes('aimed') ? 'unmet' : 'met',
+				proven: unmet.includes('proven') ? 'unmet' : 'met',
+				disjoint: unmet.includes('disjoint') ? 'unmet' : 'met',
+				granted: unmet.includes('granted') ? 'unmet' : 'met',
+				single: unmet.includes('single') ? 'unmet' : 'met',
+			},
+		}
+	} finally {
+		compiler.destroy()
+		reason?.destroy()
+	}
+}
+
+/** Builds distinct real readiness cases covering every feasible brief measure combination. */
+export function buildReadinessCases(): readonly MatrixCase[] {
+	const subjects = buildMatrixSubjects(BRIEF_READINESS_AXES).filter(
+		(subject) => !(subject.outcomes === 0 && Number(subject.required) > 0),
+	)
+	return filterMatrixDistinct(subjects.map(observeReadinessSubject))
+}
+
+/** Executes one matrix event against a prepared `BriefManager` and returns its observable outcome. */
+export function executeManagerEvent(
+	manager: BriefManagerInterface,
+	event: MatrixValue | undefined,
+	firstId: string,
+): string {
+	if (event === 'addValid') {
+		const failure = captureError(() => {
+			manager.add(buildReadyBrief({ rules: ['Third brief.'] }))
+		})
+		return failure === undefined ? 'stored' : 'refused'
+	}
+	if (event === 'addInvalid') {
+		const forged = { ...buildReadyBrief(), hash: 'deadbeef' }
+		const failure = captureError(() => {
+			manager.add(forged)
+		})
+		return failure === undefined ? 'stored' : 'refused'
+	}
+	if (event === 'removeMatch') {
+		const outcome = attempt(() => manager.remove(firstId))
+		if (!outcome.success) return 'refused'
+		return outcome.value ? 'removed' : 'unchanged'
+	}
+	if (event === 'removeAll') {
+		const before = manager.count
+		const failure = captureError(() => {
+			manager.remove()
+		})
+		if (failure !== undefined) return 'refused'
+		return before > 0 ? 'removed' : 'unchanged'
+	}
+	if (event === 'read') {
+		const failure = captureError(() => {
+			manager.briefs()
+		})
+		return failure === undefined ? 'answered' : 'refused'
+	}
+	if (event === 'destroy') {
+		const already = captureError(() => manager.has(firstId)) !== undefined
+		manager.destroy()
+		return already ? 'noop' : 'destroyed'
+	}
+	return 'unchanged'
+}
+
+/** Drives a real `BriefManager` through one `(from, event, last)` transition cell. */
+export function observeManagerTransition(subject: MatrixSubject): MatrixCase {
+	const manager = createBriefManager()
+	const first = buildReadyBrief()
+	const second = buildReadyBrief({ rules: ['Keep tests deterministic.'] })
+	const firstId = manager.add(first).id
+	const secondId = manager.add(second).id
+	if (subject.from === 'empty') {
+		manager.remove()
+	} else if (subject.from === 'populated' && subject.last === true) {
+		manager.remove(secondId)
+	} else if (subject.from === 'destroyed') {
+		manager.destroy()
+	}
+
+	const result = executeManagerEvent(manager, subject.event, firstId)
+	const probe = captureError(() => manager.has(firstId))
+	const to =
+		readBriefCode(probe) === 'DESTROYED' ? 'destroyed' : manager.count > 0 ? 'populated' : 'empty'
+	manager.destroy()
+	return { subject, observed: { to, result } }
+}
+
+/** Builds distinct real transition cases covering every `(from, event, last)` tuple on `BriefManager`. */
+export function buildManagerCases(): readonly MatrixCase[] {
+	const subjects = buildMatrixSubjects({
+		from: BRIEF_MANAGER_STATES,
+		event: BRIEF_MANAGER_EVENTS,
+		last: Object.freeze([true, false]),
+	})
+	return filterMatrixDistinct(subjects.map(observeManagerTransition))
+}
+
+/** Holds the live manager context driven by sequential `StateScenario` transitions. */
+export interface BriefManagerScenarioContext {
+	readonly manager: BriefManagerInterface
+	readonly firstId: string
+	readonly secondId: string
+}
+
+/** Builds sequential `StateScenario` transitions proving live `BriefManager` door sequences. */
+export function buildManagerScenarios(): ReadonlyArray<
+	StateScenario<string, string, BriefManagerScenarioContext>
+> {
+	return [
+		{
+			transition: {
+				name: 'empty -> populated via addValid',
+				from: 'empty',
+				event: 'addValid',
+				to: 'populated',
+			},
+			arrange: () => undefined,
+			act: (context) => {
+				context.manager.add(buildReadyBrief())
+			},
+			assert: (context) => {
+				if (context.manager.count !== 1) throw new Error('Expected populated count of 1')
+			},
+		},
+		{
+			transition: {
+				name: 'populated -> empty via removeMatch(last)',
+				from: 'populated',
+				event: 'removeMatch',
+				to: 'empty',
+			},
+			arrange: (context) => {
+				context.manager.add(buildReadyBrief(), { id: context.firstId })
+			},
+			act: (context) => {
+				context.manager.remove(context.firstId)
+			},
+			assert: (context) => {
+				if (context.manager.count !== 0) throw new Error('Expected empty count of 0')
+			},
+		},
+		{
+			transition: {
+				name: 'populated -> destroyed via destroy',
+				from: 'populated',
+				event: 'destroy',
+				to: 'destroyed',
+			},
+			arrange: (context) => {
+				context.manager.add(buildReadyBrief(), { id: context.firstId })
+			},
+			act: (context) => {
+				context.manager.destroy()
+			},
+			assert: (context) => {
+				const failure = captureError(() => context.manager.has(context.firstId))
+				if (readBriefCode(failure) !== 'DESTROYED') {
+					throw new Error('Expected DESTROYED refusal after destroy')
+				}
+			},
+		},
+	]
+}

@@ -125,13 +125,14 @@ describe('vocabulary guards', () => {
 		])
 	})
 
-	for (const entry of VOCABULARY_GUARDS) {
-		it(`${entry.name} accepts an on-vocabulary literal and refuses everything else`, () => {
+	it.for(VOCABULARY_GUARDS)(
+		'`$name` accepts an on-vocabulary literal and refuses everything else',
+		(entry) => {
 			expect(entry.guard(entry.valid)).toBe(true)
 			expect(entry.guard(entry.invalid)).toBe(false)
 			for (const value of buildAdversarialValues()) expect(entry.guard(value)).toBe(false)
-		})
-	}
+		},
+	)
 })
 
 describe('record guards', () => {
@@ -151,23 +152,21 @@ describe('record guards', () => {
 		])
 	})
 
-	for (const entry of RECORD_GUARDS) {
-		it(`${entry.name} accepts a well-formed record`, () => {
-			expect(entry.guard(entry.valid)).toBe(true)
-		})
+	it.for(RECORD_GUARDS)('`$name` accepts a well-formed record', (entry) => {
+		expect(entry.guard(entry.valid)).toBe(true)
+	})
 
-		it(`${entry.name} refuses an off-contract record`, () => {
-			expect(entry.guard(entry.offContract)).toBe(false)
-		})
+	it.for(RECORD_GUARDS)('`$name` refuses an off-contract record', (entry) => {
+		expect(entry.guard(entry.offContract)).toBe(false)
+	})
 
-		it(`${entry.name} is exact — an extra key fails`, () => {
-			expect(entry.guard({ ...entry.valid, surplus: 1 })).toBe(false)
-		})
+	it.for(RECORD_GUARDS)('`$name` rejects an extra key as an exact record guard', (entry) => {
+		expect(entry.guard({ ...entry.valid, surplus: 1 })).toBe(false)
+	})
 
-		it(`${entry.name} never throws on adversarial input`, () => {
-			for (const value of buildAdversarialValues()) expect(entry.guard(value)).toBe(false)
-		})
-	}
+	it.for(RECORD_GUARDS)('`$name` never throws on adversarial input', (entry) => {
+		for (const value of buildAdversarialValues()) expect(entry.guard(value)).toBe(false)
+	})
 })
 
 describe('optional record members', () => {
@@ -183,13 +182,14 @@ describe('optional record members', () => {
 		])
 	})
 
-	for (const entry of OPTIONAL_MEMBERS) {
-		it(`${entry.name} accepts an absent ${entry.key} and refuses a present-but-undefined one`, () => {
+	it.for(OPTIONAL_MEMBERS)(
+		'`$name.$key` accepts an absent key and refuses a present-but-undefined one',
+		(entry) => {
 			expect(Object.hasOwn(entry.valid, entry.key)).toBe(false)
 			expect(entry.guard(entry.valid)).toBe(true)
 			expect(entry.guard({ ...entry.valid, [entry.key]: undefined })).toBe(false)
-		})
-	}
+		},
+	)
 })
 
 describe('isBrief', () => {

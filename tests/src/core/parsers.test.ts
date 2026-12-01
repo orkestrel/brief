@@ -59,9 +59,14 @@ describe('parseBrief', () => {
 	it('never throws for an adversarial value rendered as JSON text', () => {
 		// Drives parseBrief itself. Asserting isBrief here instead would pass for every
 		// value even if parseBrief threw on all of them.
-		for (const value of buildAdversarialValues()) {
-			const text = attempt(() => JSON.stringify(value))
-			if (!text.success || typeof text.value !== 'string') continue
+		const texts = buildAdversarialValues()
+			.map((value) => attempt(() => JSON.stringify(value)))
+			.filter(
+				(text): text is { readonly success: true; readonly value: string } =>
+					text.success && typeof text.value === 'string',
+			)
+		expect(texts.length).toBeGreaterThan(0)
+		for (const text of texts) {
 			const parsed = attempt(() => parseBrief(text.value))
 			expect(parsed.success).toBe(true)
 			expect(parsed.success && parsed.value).toBeUndefined()

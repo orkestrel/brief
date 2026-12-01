@@ -79,7 +79,7 @@ describe('BriefManager accessors', () => {
 		registry.destroy()
 	})
 
-	it('cannot be desynchronised by a caller mutating the arrays it was given', () => {
+	it('resists desynchronisation when a caller mutates the arrays it was given', () => {
 		// The defect this pins: the record adopted the caller's array, so a later push changed
 		// content the stored hash had already described.
 		const outcomes = [buildOutcome(1, 'original')]

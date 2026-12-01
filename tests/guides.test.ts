@@ -111,7 +111,7 @@ await new GuideCommand({
 	const manifest = parseJSON(requireValue(files['package.json'], 'Missing inventory: package.json'))
 	if (!isRecord(manifest)) throw new Error('Invalid package manifest: package.json')
 
-	it('manifest lists at least one guide', () => {
+	it('lists at least one guide in the manifest', () => {
 		expect(report.input).toEqual([])
 		expect(rows.length).toBeGreaterThan(0)
 		expect(own.entry.spec).toBe(GUIDE_SPEC)
@@ -144,8 +144,9 @@ await new GuideCommand({
 		expect(Object.keys(files)).not.toContain('src/core/absent.ts')
 	})
 
-	for (const { entry, guide, source } of rows) {
-		describe(`${entry.concept}`, () => {
+	describe.for(rows.map((row) => ({ ...row, concept: row.entry.concept })))(
+		'$concept',
+		({ entry, guide, source }) => {
 			it('uses only listed fence languages', () => {
 				expect(report.fences.filter((finding) => finding.spec === entry.spec)).toEqual([])
 			})
@@ -175,32 +176,35 @@ await new GuideCommand({
 				expect(source.hidden().map(computeSymbolKey)).toEqual([])
 			})
 
-			for (const group of guide.methods()) {
-				const members = source.methods(group.interface).map((method) => method.name)
-				const documented = group.methods.map((method) => method.name)
-				const entity = group.interface.replace(/Interface$/, '')
-				describe(`${group.interface}`, () => {
-					it('documents at least one method', () => {
-						expect(group.methods.length).toBeGreaterThan(0)
-					})
-					it('documents every interface method', () => {
-						expect(findMissing(members, documented)).toEqual([])
-					})
-					it('documents no phantom method', () => {
-						expect(findMissing(documented, members)).toEqual([])
-					})
-					it(`${entity} exposes no undocumented method`, () => {
-						const extra =
-							entity === group.interface
-								? []
-								: findMissing(
-										source.methods(entity).map((method) => method.name),
-										documented,
-									)
-						expect(extra).toEqual([])
-					})
+			describe.for(
+				guide.methods().map((group) => ({
+					group,
+					name: group.interface,
+					entity: group.interface.replace(/Interface$/, ''),
+					members: source.methods(group.interface).map((method) => method.name),
+					documented: group.methods.map((method) => method.name),
+				})),
+			)('$name', ({ group, entity, members, documented }) => {
+				it('documents at least one method', () => {
+					expect(group.methods.length).toBeGreaterThan(0)
 				})
-			}
+				it('documents every interface method', () => {
+					expect(findMissing(members, documented)).toEqual([])
+				})
+				it('documents no phantom method', () => {
+					expect(findMissing(documented, members)).toEqual([])
+				})
+				it('exposes no undocumented method on `$entity`', () => {
+					const extra =
+						entity === group.interface
+							? []
+							: findMissing(
+									source.methods(entity).map((method) => method.name),
+									documented,
+								)
+					expect(extra).toEqual([])
+				})
+			})
 
 			// The equality gate: a `Summary` cell against its export's description paragraph, a
 			// titled fence against the `@example` of that title. `findDrift` owns the comparison
@@ -220,37 +224,44 @@ await new GuideCommand({
 				)
 			})
 
-			for (const group of guide.methods()) {
-				const entity = group.interface.replace(/Interface$/, '')
-				const documented = group.methods.map((method) => method.name)
-				const examples =
-					entity === group.interface
-						? source.examples(group.interface).map((example) => example.name)
-						: source
-								.examples(group.interface)
-								.map((example) => example.name)
-								.concat(source.examples(entity).map((example) => example.name))
-				describe(`${group.interface} examples`, () => {
-					it('documents an example for every method', () => {
-						const fences = guide
-							.fences()
-							.filter((fence) => fence.language === EXAMPLE_LANGUAGE)
-							.map((fence) => fence.code)
-						expect(findUnexampled(documented, fences, examples)).toEqual([])
-					})
-				})
-			}
-
-			it('imports only real exports in every ```ts fence', () => {
-				const fences = guide.fences().filter((fence) => fence.language === EXAMPLE_LANGUAGE)
-				for (const fence of fences) {
-					for (const { specifier, names } of extractFenceImports(fence.code)) {
-						const imported = sources.source(specifier)
-						if (imported === undefined) continue
-						const surface = imported.surface().map((symbol) => symbol.name)
-						expect(findMissing(names, surface)).toEqual([])
+			describe.for(
+				guide.methods().map((group) => {
+					const entity = group.interface.replace(/Interface$/, '')
+					const examples =
+						entity === group.interface
+							? source.examples(group.interface).map((example) => example.name)
+							: source
+									.examples(group.interface)
+									.map((example) => example.name)
+									.concat(source.examples(entity).map((example) => example.name))
+					return {
+						name: group.interface,
+						documented: group.methods.map((method) => method.name),
+						examples,
 					}
-				}
+				}),
+			)('$name examples', ({ documented, examples }) => {
+				it('documents an example for every method', () => {
+					const fences = guide
+						.fences()
+						.filter((fence) => fence.language === EXAMPLE_LANGUAGE)
+						.map((fence) => fence.code)
+					expect(findUnexampled(documented, fences, examples)).toEqual([])
+				})
+			})
+
+			it('imports only real exports in every ts fence', () => {
+				const missing = guide
+					.fences()
+					.filter((fence) => fence.language === EXAMPLE_LANGUAGE)
+					.flatMap((fence) => extractFenceImports(fence.code))
+					.flatMap(({ specifier, names }) => {
+						const imported = sources.source(specifier)
+						if (imported === undefined) return []
+						const surface = imported.surface().map((symbol) => symbol.name)
+						return findMissing(names, surface)
+					})
+				expect(missing).toEqual([])
 			})
 
 			it('resolves every relative link', () => {
@@ -332,8 +343,7 @@ await new GuideCommand({
 				// could go dead in one class while its namesake stayed live in the other.
 				// Coverage: this proves each member is read off an options parameter IN ITS OWNER, not
 				// that the value read is honoured.
-				const dead: string[] = []
-				for (const name of options) {
+				const dead = options.flatMap((name) => {
 					const owner = `src/core/${name.replace(/Options$/, '')}.ts`
 					const body = files[owner]
 					expect({ interface: name, owner, found: body !== undefined }).toEqual({
@@ -343,13 +353,16 @@ await new GuideCommand({
 					})
 					const members = extractDeclaration(types, 'interface', name)?.body ?? []
 					expect(members.length).toBeGreaterThan(0)
-					for (const member of members) {
-						const match = /^\s*readonly\s+([A-Za-z_][A-Za-z0-9_]*)\??:/.exec(member)
-						const key = match?.[1]
-						if (key === undefined || body === undefined) continue
-						if (!new RegExp(`\\boptions\\??\\.${key}\\b`).test(body)) dead.push(`${name}.${key}`)
-					}
-				}
+					return members
+						.map((member) => /^\s*readonly\s+([A-Za-z_][A-Za-z0-9_]*)\??:/.exec(member)?.[1])
+						.filter(
+							(key): key is string =>
+								key !== undefined &&
+								body !== undefined &&
+								!new RegExp(`\\boptions\\??\\.${key}\\b`).test(body),
+						)
+						.map((key) => `${name}.${key}`)
+				})
 				expect(dead).toEqual([])
 			})
 
@@ -367,13 +380,12 @@ await new GuideCommand({
 					.join('\n')
 
 				// Run the real detection over the invented member: it must come back dead.
-				const dead: string[] = []
-				for (const member of members) {
-					const match = /^\s*readonly\s+([A-Za-z_][A-Za-z0-9_]*)\??:/.exec(member)
-					const key = match?.[1]
-					if (key === undefined) continue
-					if (!new RegExp(`\\boptions\\??\\.${key}\\b`).test(consumers)) dead.push(key)
-				}
+				const dead = members
+					.map((member) => /^\s*readonly\s+([A-Za-z_][A-Za-z0-9_]*)\??:/.exec(member)?.[1])
+					.filter(
+						(key): key is string =>
+							key !== undefined && !new RegExp(`\\boptions\\??\\.${key}\\b`).test(consumers),
+					)
 				expect(dead).toEqual(['neverReadAnywhere'])
 
 				// And the sharper control: the exact member this package once shipped dead. Its name
@@ -390,23 +402,22 @@ await new GuideCommand({
 				// could not import.
 				const names = new Set(source.surface().map((symbol) => symbol.name))
 				expect(names.size).toBeGreaterThan(60)
-				const stale: string[] = []
-				for (const [key, body] of Object.entries(files)) {
-					if (!key.startsWith('src/')) continue
-					for (const line of body.split('\n')) {
-						if (!line.trimStart().startsWith('*')) continue
-						// Any camelCase name carrying an internal capital. A hardcoded prefix family
-						// missed `ownRead` when that export was removed — the exact defect this exists
-						// for. Coverage: an all-lowercase single word (`task`, `gap`, `role`) is skipped,
-						// because those are ordinary prose here and shape cannot tell them apart.
-						for (const match of line.matchAll(/`([a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)`/g)) {
-							const symbol = match[1]
-							if (symbol === undefined) continue
-							if (FOREIGN.includes(symbol)) continue
-							if (!names.has(symbol)) stale.push(`${key}: ${symbol}`)
-						}
-					}
-				}
+				const stale = Object.entries(files)
+					.filter(([key]) => key.startsWith('src/'))
+					.flatMap(([key, body]) =>
+						body
+							.split('\n')
+							.filter((line) => line.trimStart().startsWith('*'))
+							.flatMap((line) =>
+								[...line.matchAll(/`([a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)`/g)]
+									.map((match) => match[1])
+									.filter(
+										(symbol): symbol is string =>
+											symbol !== undefined && !FOREIGN.includes(symbol) && !names.has(symbol),
+									)
+									.map((symbol) => `${key}: ${symbol}`),
+							),
+					)
 				expect(stale).toEqual([])
 			})
 
@@ -417,8 +428,8 @@ await new GuideCommand({
 				expect(/^(assert|brief|create)/.test('createBrief')).toBe(true)
 				expect(names.has('assertBrief')).toBe(true)
 			})
-		})
-	}
+		},
+	)
 
 	// The parity checks earlier in this file prove every backticked NAME in the guide resolves to a
 	// real export. They cannot prove a `// value` comment beside a call is true, because they never

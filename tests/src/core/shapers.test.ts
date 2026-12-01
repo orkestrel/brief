@@ -92,16 +92,24 @@ const SINGLE_LINE_FIELDS: readonly string[] = [
 	'proof.command',
 ]
 
+const TERMINATOR_CASES = TERMINATORS.map((terminator) => ({
+	terminator,
+	label: `U+${terminator.codePointAt(0)?.toString(16).padStart(4, '0')}`,
+}))
+
 describe('line terminators across both mechanisms', () => {
-	for (const terminator of TERMINATORS) {
-		const label = `U+${terminator.codePointAt(0)?.toString(16).padStart(4, '0')}`
-		it(`refuses ${label} in every single-line field, on both mechanisms`, () => {
+	it.for(TERMINATOR_CASES)(
+		'refuses `$label` in every single-line field, on both mechanisms',
+		({ terminator }) => {
 			const driven: string[] = []
 			for (const pair of PAIRS) {
 				const compiled = createContract(pair.shape)
 				const exempt = MULTILINE[pair.name] ?? []
-				for (const [key, value] of Object.entries(pair.accepted)) {
-					if (typeof value !== 'string' || exempt.includes(key)) continue
+				const entries = Object.entries(pair.accepted).filter(
+					(entry): entry is [string, string] =>
+						typeof entry[1] === 'string' && !exempt.includes(entry[0]),
+				)
+				for (const [key, value] of entries) {
 					const forged = { ...pair.accepted, [key]: `${value}${terminator}forged` }
 					driven.push(`${pair.name}.${key}`)
 					expect({ field: `${pair.name}.${key}`, guard: pair.guard(forged) }).toStrictEqual({
@@ -118,14 +126,17 @@ describe('line terminators across both mechanisms', () => {
 			// field dropping out of the sweep — a section losing a member, a row losing its
 			// accepted value — would go unreported while the number still cleared its floor.
 			expect(driven).toStrictEqual(SINGLE_LINE_FIELDS)
-		})
+		},
+	)
 
-		it(`accepts ${label} in an exemplar's two code sides, on both mechanisms`, () => {
+	it.for(TERMINATOR_CASES)(
+		'accepts `$label` in an exemplar two code sides, on both mechanisms',
+		({ terminator }) => {
 			const spanning = { input: `a${terminator}b`, output: `c${terminator}d` }
 			expect(isExample(spanning)).toBe(true)
 			expect(createContract(exampleShape).is(spanning)).toBe(true)
-		})
-	}
+		},
+	)
 
 	it('accepts the same values on both sides once the terminator is gone', () => {
 		// The control: the earlier refusals must come from the terminator, not from the shape.
@@ -161,19 +172,17 @@ describe('shape and guard lockstep', () => {
 		])
 	})
 
-	for (const pair of PAIRS) {
-		it(`${pair.name}Shape and its guard agree on the same values`, () => {
-			const compiled = createContract(pair.shape)
-			expect(compiled.is(pair.accepted)).toBe(pair.guard(pair.accepted))
-			expect(compiled.is(pair.accepted)).toBe(true)
-			expect(compiled.is(pair.refused)).toBe(pair.guard(pair.refused))
-			expect(compiled.is(pair.refused)).toBe(false)
-		})
+	it.for(PAIRS)('agrees between `$name` shape and its guard on the same values', (pair) => {
+		const compiled = createContract(pair.shape)
+		expect(compiled.is(pair.accepted)).toBe(pair.guard(pair.accepted))
+		expect(compiled.is(pair.accepted)).toBe(true)
+		expect(compiled.is(pair.refused)).toBe(pair.guard(pair.refused))
+		expect(compiled.is(pair.refused)).toBe(false)
+	})
 
-		it(`${pair.name}Shape compiles an exact record`, () => {
-			expect(createContract(pair.shape).is({ ...pair.accepted, surplus: 1 })).toBe(false)
-		})
-	}
+	it.for(PAIRS)('compiles `$name` shape as an exact record', (pair) => {
+		expect(createContract(pair.shape).is({ ...pair.accepted, surplus: 1 })).toBe(false)
+	})
 
 	// The control: a value the shape family accepts and the guard family must not, proving
 	// the earlier comparison can report a disagreement rather than only ever agreeing.
@@ -245,15 +254,18 @@ describe('briefShape', () => {
 })
 
 describe('standing guard contract table', () => {
-	it.each(BRIEF_CONTRACT_CASES)('$name: canonical positive and negative control', (row) => {
-		expect(row.wire.is(row.accepted)).toBe(true)
-		expect(row.guard(row.accepted)).toBe(true)
-		expect(row.wire.is(row.refused)).toBe(false)
-		expect(row.guard(row.refused)).toBe(false)
-	})
+	it.each(BRIEF_CONTRACT_CASES)(
+		'`$name` accepts its canonical positive and refuses its negative control',
+		(row) => {
+			expect(row.wire.is(row.accepted)).toBe(true)
+			expect(row.guard(row.accepted)).toBe(true)
+			expect(row.wire.is(row.refused)).toBe(false)
+			expect(row.guard(row.refused)).toBe(false)
+		},
+	)
 
 	it.each(BRIEF_CONTRACT_CASES)(
-		'$name: generated admissions imply the guard without discards',
+		'`$name` generates admissions that imply the guard without discards',
 		(row) => {
 			const admissions = Array.from({ length: 100 }, (_, seed) => {
 				const value = row.wire.generate(seededRandom(seed))
@@ -264,13 +276,13 @@ describe('standing guard contract table', () => {
 		},
 	)
 
-	it('owned snapshots pass the contract and survive restoration', () => {
+	it('passes the contract and survives restoration when owned as a snapshot', () => {
 		const snapshot = snapshotBrief(buildReadyBrief())
 		expect(createBriefContract().is(snapshot)).toBe(true)
 		expect(parseBrief(JSON.stringify(snapshot))).toEqual(snapshot)
 	})
 
-	it('gap faults retain discriminant hints from contract', () => {
+	it('retains gap fault discriminant hints from the contract', () => {
 		const brief = buildReadyBrief({
 			gaps: [
 				{
@@ -291,7 +303,7 @@ describe('standing guard contract table', () => {
 		expect(parseBrief(JSON.stringify(brief))).toEqual(brief)
 	})
 
-	it('the reused default interpreter keeps compilations independent', () => {
+	it('keeps compilations independent across the reused default interpreter', () => {
 		const compiler = createBriefCompiler()
 		const interpreter = compiler.interpret
 		try {

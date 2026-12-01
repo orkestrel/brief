@@ -1,35 +1,60 @@
 import type { Check, ReasonResult } from '@orkestrel/reason'
-import { readBriefMarker } from './setup.js'
-import { BriefError, briefToSubject, buildGateDefinition } from '@src/core'
+import {
+	BriefError,
+	briefToHash,
+	briefToSubject,
+	buildGateDefinition,
+	createBriefManager,
+} from '@src/core'
 import { types } from 'node:util'
 import { createInterpret } from '@orkestrel/interpret'
-import { createHostileValues } from '@orkestrel/test'
+import { createHostileValues, requireValue } from '@orkestrel/test'
 import { describe, expect, it } from 'vitest'
 import {
 	AccessorInterpretation,
+	BriefReadCounter,
 	CAPTURED_RULE,
 	FIRST_RULE,
 	ShiftingAccessorInterpretation,
 	ShiftingForeignInterpretation,
 	ShiftingLogicalResult,
 	buildAccessorInterpret,
+	buildActionGetter,
 	buildAdversarialValues,
-	buildReadyBrief,
+	buildCapturePrototype,
+	buildChangingInput,
+	buildCollisionBrief,
 	buildCountingReason,
+	buildDomainGetter,
 	buildFailingInterpret,
 	buildForeignInterpret,
+	buildForeignReadings,
 	buildInheritedActions,
 	buildInterpret,
-	buildReadyManifest,
+	buildManagerCases,
+	buildManagerScenarios,
 	buildPermissiveEvaluator,
+	buildReadinessCases,
+	buildReadinessSubjectBrief,
+	buildReadyBrief,
 	buildReadyInput,
+	buildReadyManifest,
+	buildReadyTask,
+	buildReasonerForVerdict,
+	buildReferenceGetter,
 	buildShiftingInterpret,
 	buildShiftingReason,
 	buildSilentReason,
 	buildStableReason,
-	buildReadyTask,
-	readConclusion,
+	buildThrowingConversion,
+	buildUnreadableInput,
+	collectDestroyedCalls,
+	executeManagerEvent,
+	observeManagerTransition,
+	observeReadinessSubject,
 	readBriefCode,
+	readBriefMarker,
+	readConclusion,
 	readErrorContext,
 } from './setup.js'
 
@@ -38,14 +63,14 @@ import {
 // never production behavior the fixtures merely pass through to a real engine.
 
 describe('task and manifest fixtures', () => {
-	it('buildReadyTask returns the fixed refactor task the suites key their assertions on', () => {
+	it('`buildReadyTask` returns the fixed refactor task the suites key their assertions on', () => {
 		const task = buildReadyTask()
 		expect(task.operation).toBe('refactor')
 		expect(task.domain).toBe('code')
 		expect(task.statement).toBe('Refactor useForm to native browser form APIs.')
 	})
 
-	it('buildReadyManifest returns four disjoint, populated partitions', () => {
+	it('`buildReadyManifest` returns four disjoint, populated partitions', () => {
 		const manifest = buildReadyManifest()
 		const paths = [
 			...manifest.read.map((entry) => entry.path),
@@ -64,7 +89,7 @@ describe('task and manifest fixtures', () => {
 })
 
 describe('buildReadyBrief and buildReadyInput', () => {
-	it('buildReadyBrief composes a gate-passing brief from buildReadyTask and buildReadyManifest', () => {
+	it('`buildReadyBrief` composes a gate-passing brief from buildReadyTask and buildReadyManifest', () => {
 		const built = buildReadyBrief()
 		expect(built.task).toEqual(buildReadyTask())
 		expect(built.manifest).toEqual(buildReadyManifest())
@@ -72,7 +97,7 @@ describe('buildReadyBrief and buildReadyInput', () => {
 		expect(built.proofs).toHaveLength(1)
 	})
 
-	it('buildReadyBrief overrides replace only the named section, keeping the rest at default', () => {
+	it('`buildReadyBrief` replaces only the named section when overridden, keeping the rest at default', () => {
 		const overriddenManifest = { ...buildReadyManifest(), read: [] }
 		const built = buildReadyBrief({ manifest: overriddenManifest })
 		expect(built.manifest.read).toEqual([])
@@ -81,7 +106,7 @@ describe('buildReadyBrief and buildReadyInput', () => {
 		expect(built.proofs).toEqual(buildReadyBrief().proofs)
 	})
 
-	it('buildReadyInput carries the same task, manifest, outcomes, and proofs as buildReadyBrief', () => {
+	it('`buildReadyInput` carries the same task, manifest, outcomes, and proofs as buildReadyBrief', () => {
 		const input = buildReadyInput()
 		const built = buildReadyBrief()
 		expect(input.task).toEqual(built.task)
@@ -92,13 +117,13 @@ describe('buildReadyBrief and buildReadyInput', () => {
 })
 
 describe('FIRST_RULE and CAPTURED_RULE', () => {
-	it('FIRST_RULE is a frozen, applied rule result whose premises all held', () => {
+	it('`FIRST_RULE` stays frozen as an applied rule result whose premises all held', () => {
 		expect(Object.isFrozen(FIRST_RULE)).toBe(true)
 		expect(FIRST_RULE.state).toBe('met')
 		expect(FIRST_RULE.premises).toEqual(['met'])
 	})
 
-	it('CAPTURED_RULE is a frozen, unapplied rule result distinct from FIRST_RULE', () => {
+	it('`CAPTURED_RULE` stays frozen as an unapplied rule result distinct from FIRST_RULE', () => {
 		expect(Object.isFrozen(CAPTURED_RULE)).toBe(true)
 		expect(CAPTURED_RULE.state).toBe('unmet')
 		expect(CAPTURED_RULE.premises).toEqual(['unmet'])
@@ -107,7 +132,7 @@ describe('FIRST_RULE and CAPTURED_RULE', () => {
 })
 
 describe('interpret fixtures', () => {
-	it('buildInterpret registers the matched recipe and completes the pipeline', () => {
+	it('`buildInterpret` registers the matched recipe and completes the pipeline', () => {
 		const interpret = buildInterpret('migrate', 'code', true)
 		const result = interpret.interpret('migrate 3 stores')
 		expect(result.intent).toEqual({ action: 'migrate', domain: 'code', confidence: 1 })
@@ -115,13 +140,13 @@ describe('interpret fixtures', () => {
 		expect(result.ambiguities).toEqual([])
 	})
 
-	it('buildInterpret with matched=false registers no recipe and raises an ambiguity', () => {
+	it('`buildInterpret` registers no recipe and raises an ambiguity when matched is false', () => {
 		const interpret = buildInterpret('migrate', 'code', false)
 		const result = interpret.interpret('anything')
 		expect(result.ambiguities.length).toBeGreaterThan(0)
 	})
 
-	it('buildFailingInterpret throws only from interpret, and delegates every other member', () => {
+	it('`buildFailingInterpret` throws only from interpret, and delegates every other member', () => {
 		const interpret = buildFailingInterpret()
 		expect(() => interpret.interpret('x')).toThrow('the interpret engine failed')
 		// A real, unregistered recipe is rejected identically to how the real engine rejects it,
@@ -129,7 +154,7 @@ describe('interpret fixtures', () => {
 		expect(interpret.recipe('missing')).toBeUndefined()
 	})
 
-	it('every foreign engine fixture delegates amend to a real engine and refuses as it does', () => {
+	it('delegates amend to a real engine across every foreign engine fixture and refuses as it does', () => {
 		const real = createInterpret()
 		const base = real.interpret('migrate the stores')
 		const amendment = { entities: [{ name: 'count', value: 5 }] }
@@ -145,7 +170,7 @@ describe('interpret fixtures', () => {
 		real.destroy()
 	})
 
-	it('buildForeignInterpret carries the given value on a computed entity and forces a required ambiguity', () => {
+	it('`buildForeignInterpret` carries the given value on a computed entity and forces a required ambiguity', () => {
 		const marker = readBriefMarker
 		const interpret = buildForeignInterpret(marker)
 		const result = interpret.interpret('migrate the stores')
@@ -159,7 +184,7 @@ describe('interpret fixtures', () => {
 })
 
 describe('AccessorInterpretation and its engines', () => {
-	it('AccessorInterpretation reports every member through a prototype getter', () => {
+	it('`AccessorInterpretation` reports every member through a prototype getter', () => {
 		const interpretation = new AccessorInterpretation()
 		expect(interpretation.digest).toBe('accessor')
 		expect(interpretation.failures).toEqual([])
@@ -169,7 +194,7 @@ describe('AccessorInterpretation and its engines', () => {
 		expect(Object.keys(interpretation)).toEqual([])
 	})
 
-	it('buildAccessorInterpret returns the accessor-only interpretation from a real engine', () => {
+	it('`buildAccessorInterpret` returns the accessor-only interpretation from a real engine', () => {
 		const interpret = buildAccessorInterpret()
 		const result = interpret.interpret('migrate the stores')
 		expect(result).toBeInstanceOf(AccessorInterpretation)
@@ -178,7 +203,7 @@ describe('AccessorInterpretation and its engines', () => {
 })
 
 describe('ShiftingAccessorInterpretation and ShiftingForeignInterpretation', () => {
-	it('ShiftingAccessorInterpretation returns a different reading on the second access of each shifting member', () => {
+	it('`ShiftingAccessorInterpretation` returns a different reading on the second access of each shifting member', () => {
 		const interpretation = new ShiftingAccessorInterpretation()
 		expect(interpretation.text).toBe('migrate the captured stores')
 		expect(interpretation.text).toBe('audit the forged stores')
@@ -186,7 +211,7 @@ describe('ShiftingAccessorInterpretation and ShiftingForeignInterpretation', () 
 		expect(interpretation.digest).toBe('forged')
 	})
 
-	it('ShiftingForeignInterpretation carries a fixed function-valued entity across shifting reads', () => {
+	it('`ShiftingForeignInterpretation` carries a fixed function-valued entity across shifting reads', () => {
 		const interpretation = new ShiftingForeignInterpretation()
 		expect(interpretation.entities).toHaveLength(1)
 		expect(interpretation.entities[0]?.value).toBe(Math.max)
@@ -194,7 +219,7 @@ describe('ShiftingAccessorInterpretation and ShiftingForeignInterpretation', () 
 		expect(interpretation.intent.action).toBe('audit')
 	})
 
-	it('buildShiftingInterpret returns a fresh ShiftingForeignInterpretation on every call', () => {
+	it('`buildShiftingInterpret` returns a fresh ShiftingForeignInterpretation on every call', () => {
 		const interpret = buildShiftingInterpret()
 		const first = interpret.interpret('x')
 		const second = interpret.interpret('x')
@@ -277,7 +302,7 @@ describe('readBriefCode and readErrorContext', () => {
 })
 
 describe('reason fixtures', () => {
-	it('buildPermissiveEvaluator reports every check met, singly and batched', () => {
+	it('`buildPermissiveEvaluator` reports every check met, singly and batched', () => {
 		const evaluator = buildPermissiveEvaluator()
 		const subject = briefToSubject(buildReadyBrief())
 		const only: Check = { field: 'x', operator: 'any', value: undefined }
@@ -290,7 +315,7 @@ describe('reason fixtures', () => {
 		])
 	})
 
-	it('buildCountingReason answers each member differently after its first read; buildStableReason freezes the first answer', () => {
+	it('`buildCountingReason` answers each member differently after its first read while `buildStableReason` freezes the first answer', () => {
 		const subject = briefToSubject(buildReadyBrief())
 		const definition = buildGateDefinition()
 		const counting = buildCountingReason()
@@ -312,7 +337,7 @@ describe('reason fixtures', () => {
 		expect(stableFirst).toEqual(stableSecond)
 	})
 
-	it('buildShiftingReason yields a ShiftingLogicalResult whose conclusion only turns true on the third read', () => {
+	it('`buildShiftingReason` yields a ShiftingLogicalResult whose conclusion only turns true on the third read', () => {
 		const reason = buildShiftingReason()
 		const result = reason.reason(briefToSubject(buildReadyBrief()), buildGateDefinition())
 		expect(result).toBeInstanceOf(ShiftingLogicalResult)
@@ -322,14 +347,14 @@ describe('reason fixtures', () => {
 		expect(result.conclusion).toBe('met')
 	})
 
-	it('ShiftingLogicalResult carries a fixed function-valued leaf and CAPTURED_RULE on the first rules read only', () => {
+	it('`ShiftingLogicalResult` carries a fixed function-valued leaf and CAPTURED_RULE on the first rules read only', () => {
 		const result = new ShiftingLogicalResult()
 		expect(result.leaf).toBe(Math.max)
 		expect(result.rules).toEqual([CAPTURED_RULE])
 		expect(result.rules).toEqual([])
 	})
 
-	it('buildSilentReason refuses through conclusion alone, naming no failing rule', () => {
+	it('`buildSilentReason` refuses through conclusion alone, naming no failing rule', () => {
 		const reason = buildSilentReason()
 		const result = reason.reason(briefToSubject(buildReadyBrief()), buildGateDefinition())
 		expect(readConclusion(result)).toBe('unmet')
@@ -337,7 +362,7 @@ describe('reason fixtures', () => {
 		expect(result.rules).toEqual([])
 	})
 
-	it('readConclusion returns undefined for a non-logical reasoning result', () => {
+	it('`readConclusion` returns undefined for a non-logical reasoning result', () => {
 		const quantitative: ReasonResult = {
 			reasoning: 'quantitative',
 			faults: [],
@@ -360,5 +385,151 @@ describe('buildInheritedActions', () => {
 		expect(actions['migrate']).toBe('migrate')
 		expect(Object.keys(actions)).toEqual([])
 		expect(Object.prototype.hasOwnProperty.call(actions, 'migrate')).toBe(false)
+	})
+})
+
+describe('remaining brief setup helpers', () => {
+	it('`BriefReadCounter` starts at zero and increments monotonically on next', () => {
+		const counter = new BriefReadCounter()
+		expect(counter.count).toBe(0)
+		expect(counter.next()).toBe(1)
+		expect(counter.next()).toBe(2)
+		expect(counter.count).toBe(2)
+	})
+
+	it('`buildCapturePrototype` answers captured on the first read and forged afterwards', () => {
+		const counter = new BriefReadCounter()
+		const proto = buildCapturePrototype(counter)
+		expect(Reflect.get(proto, 'answer')).toBe('captured')
+		expect(Reflect.get(proto, 'answer')).toBe('forged')
+	})
+
+	it('exposes shifting and throwing input getters from `buildChangingInput` and `buildUnreadableInput`', () => {
+		const counter = new BriefReadCounter()
+		const changing = buildChangingInput(counter)
+		expect(changing.outcomes).toHaveLength(1)
+		expect(changing.outcomes).toHaveLength(2)
+
+		const unreadable = buildUnreadableInput()
+		expect(() => unreadable.text).toThrow('hostile text getter')
+	})
+
+	it('tracks getter reads across `buildReferenceGetter`, `buildActionGetter`, and `buildDomainGetter`', () => {
+		const counter = new BriefReadCounter()
+		const ref = buildReferenceGetter(counter)
+		expect(ref.path).toBe('safe.ts')
+		expect(ref.path).toContain('forged.ts')
+
+		const actionReads = new BriefReadCounter()
+		expect(buildActionGetter(actionReads)['migrate']).toBe('migrate')
+		expect(actionReads.count).toBe(1)
+
+		const domainReads = new BriefReadCounter()
+		expect(buildDomainGetter(domainReads)['code']).toBe('code')
+		expect(domainReads.count).toBe(1)
+	})
+
+	it('`buildThrowingConversion` refuses string conversion on toString', () => {
+		const hostile = buildThrowingConversion()
+		expect(() => String(hostile)).toThrow('conversion throws')
+	})
+
+	it('`buildCollisionBrief` constructs colliding content hashes for distinct statements', () => {
+		const first = buildCollisionBrief('Plan release 42vu.')
+		const second = buildCollisionBrief('Plan release fuea.')
+		expect(briefToHash(first)).toBe(briefToHash(second))
+		expect(first.task.statement).not.toBe(second.task.statement)
+	})
+
+	it('`collectDestroyedCalls` collects every manager operation that throws after destroy', () => {
+		const manager = createBriefManager()
+		manager.destroy()
+		const calls = collectDestroyedCalls(manager)
+		expect(calls).toHaveLength(5)
+		for (const call of calls) expect(call).toThrow('BriefManager has been destroyed')
+	})
+
+	it('provides foreign leaf markers from `readBriefMarker` and `buildForeignReadings`', () => {
+		expect(readBriefMarker()).toBe('marker')
+		const readings = buildForeignReadings()
+		expect(readings).toHaveLength(2)
+		expect(readings[0]).toBe(' a string ')
+		expect(typeof readings[1]).toBe('function')
+	})
+})
+
+describe('matrix verification setup helpers', () => {
+	it('builds a real brief matching readiness subject measures via `buildReadinessSubjectBrief`', () => {
+		const brief = buildReadinessSubjectBrief({
+			blocking: 1,
+			outcomes: 1,
+			required: 0,
+			proofs: 0,
+			overlaps: 1,
+			ungranted: 1,
+			sentences: 2,
+		})
+		expect(brief.gaps).toHaveLength(1)
+		expect(brief.outcomes[0]?.required).toBe(false)
+		expect(brief.proofs).toHaveLength(0)
+		expect(brief.authority).toHaveLength(1)
+		expect(brief.manifest.edit[0]?.path).toBe('src/shared.ts')
+		expect(brief.manifest.locked[0]?.path).toBe('src/shared.ts')
+	})
+
+	it('builds verdict reasoners via `buildReasonerForVerdict` for met, unmet, unread, and missing', () => {
+		expect(buildReasonerForVerdict('met')).toBeUndefined()
+		const unmet = buildReasonerForVerdict('unmet')
+		expect(unmet).toBeDefined()
+		unmet?.destroy()
+
+		const unread = requireValue(buildReasonerForVerdict('unread'), 'unread reasoner')
+		const verdict = unread.reason(briefToSubject(buildReadyBrief()), buildGateDefinition())
+		expect(readConclusion(verdict)).toBe('unread')
+		unread.destroy()
+
+		const throwing = requireValue(buildReasonerForVerdict('missing'), 'throwing reasoner')
+		expect(() => throwing.reason(briefToSubject(buildReadyBrief()), buildGateDefinition())).toThrow(
+			'gate failed',
+		)
+		throwing.destroy()
+	})
+
+	it('observes readiness outcomes and distinct cases via `observeReadinessSubject` and `buildReadinessCases`', () => {
+		const observed = observeReadinessSubject({
+			blocking: 0,
+			outcomes: 1,
+			required: 1,
+			proofs: 1,
+			overlaps: 0,
+			ungranted: 0,
+			sentences: 1,
+			verdict: 'met',
+		})
+		expect(observed.observed).toStrictEqual({
+			emitted: 'yes',
+			specified: 'met',
+			aimed: 'met',
+			proven: 'met',
+			disjoint: 'met',
+			granted: 'met',
+			single: 'met',
+		})
+		const cases = buildReadinessCases()
+		expect(cases.length).toBeGreaterThan(100)
+	})
+
+	it('observes manager transitions and scenarios via `executeManagerEvent`, `observeManagerTransition`, `buildManagerCases`, and `buildManagerScenarios`', () => {
+		const manager = createBriefManager()
+		const record = manager.add(buildReadyBrief())
+		expect(executeManagerEvent(manager, 'read', record.id)).toBe('answered')
+		manager.destroy()
+
+		const stored = observeManagerTransition({ from: 'empty', event: 'addValid', last: true })
+		expect(stored.observed).toStrictEqual({ to: 'populated', result: 'stored' })
+		const cases = buildManagerCases()
+		expect(cases).toHaveLength(36)
+		const scenarios = buildManagerScenarios()
+		expect(scenarios).toHaveLength(3)
 	})
 })
