@@ -66,7 +66,7 @@ describe('text to brief to projections', () => {
 })
 
 describe('the blocked brief and its answer', () => {
-	it('refuses to emit, then emits once the blocking gap is answered', () => {
+	it('refuses to emit, then emits after the blocking gap is answered', () => {
 		const compiler = createBriefCompiler()
 		const shared: BriefInput = {
 			task: buildTask('refactor', 'code', 'Refactor the session store.'),

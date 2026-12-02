@@ -136,7 +136,7 @@ describe('BriefManager accessors', () => {
 	it('stores a deeply frozen record that refuses a direct write', () => {
 		const registry = createBriefManager()
 		const record = registry.add(buildReadyBrief())
-		// The record itself, not only its brief: redefining `hash` on it once changed what the
+		// The record itself, not only its brief: redefining `hash` on it earlier changed what the
 		// manager reported while the brief still recomputed to the original digest.
 		expect(Object.isFrozen(record)).toBe(true)
 		expect(() => Object.defineProperty(record, 'hash', { value: 'forged' })).toThrow(
@@ -246,7 +246,7 @@ describe('BriefManager remove', () => {
 
 	it('refuses a brief whose own hash does not describe it', () => {
 		// `isBrief` shape-checks `hash` rather than verifying it, which is what lets a pinned
-		// brief round-trip through JSON. So a forged pair has to be caught at the identity
+		// brief round-trip through JSON. So a mismatched pair has to be caught at the identity
 		// boundary, or the manager stores it and a projection hands the executor a prompt
 		// carrying a hash that describes nothing.
 		const forged = parseBrief(JSON.stringify({ ...pinBrief(buildReadyBrief()), hash: 'deadbeef' }))

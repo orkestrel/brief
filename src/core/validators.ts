@@ -42,7 +42,7 @@ import {
  *
  * @remarks
  * `briefToMarkdown` renders each brief field as ONE markdown row, so a field carrying a
- * line break would forge a heading or an extra manifest row — which is how a rendered
+ * line break would fabricate a heading or an extra manifest row — which is how a rendered
  * prompt and `briefToDispatch`'s path sets could disagree about the same brief.
  *
  * @param value - The value to inspect.

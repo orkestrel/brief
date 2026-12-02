@@ -672,7 +672,7 @@ export function briefToSubject(source: Brief): Subject {
  * overlap, an authority no partition grants access to, an empty `proofs` list, and a
  * statement that is not exactly one sentence.
  * WARNINGS are runnable but suspicious: duplicate outcome ranks, an unpaired open gap,
- * and an optional outcome ranked above a required one. Never throws.
+ * and an optional outcome ranked ahead of a required one. Never throws.
  *
  * @param source - The brief to inspect.
  * @returns A reasons `ReasonValidationResult`; `valid` exactly when `errors` is empty.
@@ -802,7 +802,7 @@ export function briefToContent(source: Brief): string {
  * produces contains one; the limit lands on a caller freezing their own value.
  *
  * @param value - The value to freeze in place; returned for convenience.
- * @returns The same value, now deeply frozen.
+ * @returns The same value, deeply frozen.
  *
  * @example
  * ```ts
@@ -821,7 +821,7 @@ export function freezeDeep<T>(value: T): T {
  *
  * @param value - The branch to freeze.
  * @param seen - The objects already frozen on this walk; what makes a cycle terminate.
- * @returns The same branch, now frozen.
+ * @returns The same branch, frozen.
  *
  * @example
  * ```ts
@@ -858,7 +858,7 @@ export function freezeBranch<T>(value: T, seen: WeakSet<object>): T {
  * directly owns that reading. Pass `assertBrief` a value you already own.
  *
  * @param value - The candidate brief value.
- * @returns The same value, now known to satisfy {@link Brief}.
+ * @returns The same value, narrowed to satisfy {@link Brief}.
  * @throws {@link BriefError} `INVALID` when `value` fails `isBrief`.
  *
  * @example
@@ -884,7 +884,7 @@ export function assertBrief(value: unknown): Brief {
  * `hash` is stripped before the digest, so pinning is idempotent and a re-pin of unchanged
  * content produces the same hash.
  *
- * The snapshot is taken FIRST, before any member is read, so a hostile input whose getters
+ * The snapshot is taken FIRST, before any member is read, so an untrusted input whose getters
  * throw surfaces as this package's coded error rather than as whatever it threw.
  *
  * @param source - The brief to pin.
@@ -941,7 +941,7 @@ export function briefToTrace(source: Brief): string {
  * @remarks
  * An `Example`'s two sides are the only brief members permitted to span lines, so a
  * single-line pair renders as one row and a multi-line pair renders as a fenced block.
- * Fencing is what stops the one permissive field from forging a heading.
+ * Fencing is what stops the one permissive field from fabricating a heading.
  *
  * @param entry - The exemplar to render.
  * @returns The markdown lines, without a trailing blank.
@@ -972,7 +972,7 @@ export function exampleToLines(entry: Example): readonly string[] {
 		//
 		// The one exception is a side that is ENTIRELY spaces: CommonMark strips a fully-blank
 		// span to nothing rather than one space from each end, so padding inflates it while
-		// withholding the pad renders it exactly. Decided per side, since one side being blank
+		// withholding the pad renders it exactly. Decided per side, because one side being blank
 		// says nothing about the other.
 		const tick = '`'.repeat(runs + 1)
 		const inputPad = BLANK_PATTERN.test(entry.input) ? '' : ' '

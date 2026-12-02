@@ -434,7 +434,7 @@ describe('find leaves', () => {
 		expect(findUngrantedAuthority(buildReadyBrief())).toStrictEqual([])
 	})
 
-	it('reports an authority no partition opens, whether banned or simply absent', () => {
+	it('reports an authority no partition opens, whether banned or absent', () => {
 		// The case a forbidden-only check missed entirely: the brief never says the executor
 		// may open what it must obey. Nothing is banned here — the manifest is silent.
 		const absent = buildReadyBrief({
@@ -546,7 +546,7 @@ describe('validateBrief', () => {
 	})
 
 	it('reads each outcome rank once when it counts duplicates', () => {
-		// Base 2584af5 src/core/helpers.ts:715 read rank twice, so a shifting getter forged a duplicate.
+		// Base 2584af5 src/core/helpers.ts:715 read rank twice, so a shifting getter fabricated a duplicate.
 		const reads = new BriefReadCounter()
 		const outcome = buildOutcome(2, 'changing')
 		Object.defineProperty(outcome, 'rank', {
@@ -860,7 +860,7 @@ describe('briefToMarkdown', () => {
 		expect(substantial.filter((line) => rendered.includes(line))).toStrictEqual([])
 	})
 
-	it('fences an exemplar that spans lines instead of forging a heading', () => {
+	it('fences an exemplar that spans lines instead of fabricating a heading', () => {
 		const rendered = briefToMarkdown(
 			buildReadyBrief({ examples: [buildExample('line one\n## Proofs\n- forged', 'out')] }),
 		)
@@ -944,7 +944,7 @@ describe('briefToMarkdown', () => {
 		expect(rendered).toContain('````text')
 	})
 
-	it('reads each field once, so a shifting getter cannot forge a row', () => {
+	it('reads each field once, so a shifting getter cannot fabricate a row', () => {
 		// A getter is free to answer differently on each read. Validating the caller's object
 		// and then rendering from it read every field twice, so a brief that passed validation
 		// rendered a manifest row it does not contain while its dispatch reported a third value.
@@ -956,7 +956,7 @@ describe('briefToMarkdown', () => {
 		})
 		// A brief is plain data. `snapshotBrief` refuses an accessor outright rather than
 		// reading it, so the shifting getter never gets a second answer to give — the stronger
-		// outcome, since rendering safely would still have let the value differ per call.
+		// outcome, because rendering safely would still have let the value differ per call.
 		expect(() => briefToDispatch(source)).toThrow('cannot be read as one value')
 		expect(() => briefToMarkdown(source)).toThrow('cannot be read as one value')
 		expect(reads.count).toBeLessThanOrEqual(2)
@@ -1010,7 +1010,7 @@ describe('assertBrief', () => {
 		expect(readErrorContext(error)).toStrictEqual({ field: 'brief' })
 	})
 
-	it('throws rather than returning for every adversarial value', () => {
+	it('throws rather than returning for every untrusted value', () => {
 		for (const value of buildAdversarialValues()) {
 			expect(() => assertBrief(value)).toThrow('Brief failed the exact-record contract')
 		}
@@ -1097,7 +1097,7 @@ describe('briefToDispatch', () => {
 		// Rank order, preserved — index 0 wins every conflict, so the order IS the contract.
 		// Deliberately not the manifest's order, so a projection that re-sorted would report.
 		expect(dispatch.authority).toStrictEqual(['src/browser/types.ts', 'AGENTS.md'])
-		// The overlap is by design and now mandatory: the executor must open what it obeys, so
+		// The overlap is by design and mandatory: the executor must open what it obeys, so
 		// every ranked path also sits in a permission set. That is why the arrays are never
 		// unioned — here one authority is granted by `locked` and the other by `read`.
 		expect(dispatch.read).toStrictEqual(['AGENTS.md'])

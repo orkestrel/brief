@@ -47,7 +47,7 @@ import type {
 import type {
 	Ambiguity,
 	Entity,
-	FieldMapping,
+	FieldRecord,
 	Intent,
 	Interpretation,
 	InterpretInterface,
@@ -283,7 +283,7 @@ export class AccessorInterpretation {
 		return []
 	}
 
-	get mappings(): readonly FieldMapping[] {
+	get mappings(): readonly FieldRecord[] {
 		return []
 	}
 
@@ -358,7 +358,7 @@ export class ShiftingAccessorInterpretation implements Interpretation {
 		]
 	}
 
-	get mappings(): readonly FieldMapping[] {
+	get mappings(): readonly FieldRecord[] {
 		return []
 	}
 
@@ -429,7 +429,7 @@ export class ShiftingForeignInterpretation implements Interpretation {
 			: { action: 'audit', domain: 'ops', confidence: 1 }
 	}
 
-	get mappings(): readonly FieldMapping[] {
+	get mappings(): readonly FieldRecord[] {
 		return []
 	}
 
@@ -520,7 +520,7 @@ export function buildAccessorInterpret(): InterpretInterface {
  * Values a total guard must refuse without throwing.
  *
  * @remarks
- * Spreads `@orkestrel/test`'s hostile corpus — the self-referential record, the throwing
+ * Spreads `@orkestrel/test`'s `createHostileValues` corpus — the self-referential record, the throwing
  * proxies and getter, the sparse array, and the rest — so a guard that walks structure or reads
  * a key naively fails here rather than in production. The scalar refusals and the null-prototype
  * record with an own `__proto__` key stay local: the corpus's null-prototype record is empty,

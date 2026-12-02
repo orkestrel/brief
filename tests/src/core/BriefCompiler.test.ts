@@ -681,7 +681,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		// `structuredClone` keeps own members only, so the owned copy arrives with every member
 		// missing. Before the stage guarded with interprets' published `isInterpretation`, the
 		// draft dereferenced `intent` off that empty copy and threw a raw TypeError out of
-		// `compile`; now the stage records INTERPRET_FAILED and the refusal names the unread
+		// `compile`; the stage instead records INTERPRET_FAILED and the refusal names the unread
 		// request.
 		const compiler = createBriefCompiler({
 			interpret: buildAccessorInterpret(),

@@ -56,7 +56,7 @@ describe('parseBrief', () => {
 		}
 	})
 
-	it('never throws for an adversarial value rendered as JSON text', () => {
+	it('never throws for an untrusted value rendered as JSON text', () => {
 		// Drives parseBrief itself. Asserting isBrief here instead would pass for every
 		// value even if parseBrief threw on all of them.
 		const texts = buildAdversarialValues()
@@ -80,7 +80,7 @@ describe('parseBrief', () => {
 		expect(isBrief(forged)).toBe(false)
 	})
 
-	it('never throws on hostile text', () => {
+	it('never throws on malformed text', () => {
 		for (const text of ['{', '{"__proto__":{"polluted":true}}', '\u0000', '[[[[[', 'Infinity']) {
 			expect(() => parseBrief(text)).not.toThrow()
 			expect(parseBrief(text)).toBeUndefined()

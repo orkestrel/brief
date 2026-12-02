@@ -388,7 +388,7 @@ await new GuideCommand({
 					)
 				expect(dead).toEqual(['neverReadAnywhere'])
 
-				// And the sharper control: the exact member this package once shipped dead. Its name
+				// And the sharper control: the exact member this package earlier shipped dead. Its name
 				// DOES occur in the source as another function's parameter, so a bare-name check
 				// passes here and this one must not.
 				expect(/\bturns\b/.test(consumers)).toBe(true)

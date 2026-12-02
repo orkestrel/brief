@@ -164,7 +164,7 @@ describe('record guards', () => {
 		expect(entry.guard({ ...entry.valid, surplus: 1 })).toBe(false)
 	})
 
-	it.for(RECORD_GUARDS)('`$name` never throws on adversarial input', (entry) => {
+	it.for(RECORD_GUARDS)('`$name` never throws on untrusted input', (entry) => {
 		for (const value of buildAdversarialValues()) expect(entry.guard(value)).toBe(false)
 	})
 })
@@ -217,7 +217,7 @@ describe('isBrief', () => {
 		expect(isBrief({ ...buildReadyBrief(), trace: '' })).toBe(false)
 	})
 
-	it('never throws on adversarial input', () => {
+	it('never throws on untrusted input', () => {
 		for (const value of buildAdversarialValues()) expect(isBrief(value)).toBe(false)
 	})
 })

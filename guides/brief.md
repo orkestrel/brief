@@ -225,8 +225,8 @@ that reads as empty text, records `'unknown failure'`.
 
 ### Validators
 
-Total guards composed from the `@orkestrel/contract` combinators. Adversarial input — junk,
-cycles, hostile prototypes — returns `false`, never throws. Every record guard is exact: an
+Total guards composed from the `@orkestrel/contract` combinators. Unexpected input — junk,
+cycles, untrusted prototypes — returns `false`, never throws. Every record guard is exact: an
 extra key fails, which is why the following builders omit absent optional keys. A key that is
 present but holds `undefined` also fails, matching this workspace's
 `exactOptionalPropertyTypes` contract.
@@ -559,7 +559,7 @@ no partition grants access to (`Authority "<path>" is in no manifest partition t
 access — the executor cannot obey what it cannot open`), an empty `proofs` list, and a
 `task.statement` that is not one sentence (`Statement holds <n> sentences — a compound
 statement is two briefs`). It warns on the runnable-but-suspicious: duplicate outcome ranks,
-an open gap without its paired assumption, and an optional outcome ranked above every
+an open gap without its paired assumption, and an optional outcome ranked ahead of every
 required one.
 
 The grant check reads `read`, `edit`, and `locked` — all of them open a file, and read-only is
@@ -735,7 +735,7 @@ These invariants hold across `src/core` and this guide:
 1. **Doc and source bijection.** Every `function` / `class` / `const` / `interface` / `type`
    row in the `## Surface` tables is a real export of the brief source tree, and every export
    appears as a Surface row — exhaustive, both directions. Adding, renaming, or removing an
-   export breaks the parity gate until the doc is reconciled.
+   export fails the parity gate while the doc is unreconciled.
 2. **Deterministic, synchronous, immutable.** This module adds no nondeterminism: no clocks,
    no randomness, no I/O, nothing async. The same `BriefInput` therefore produces the same
    `Briefing` for as long as the engines do — which is unconditional for the engines the
@@ -805,7 +805,7 @@ These invariants hold across `src/core` and this guide:
    in the prompt, which is written for a model; a consumer wanting those reads the `Brief`.
    The artifacts cannot disagree with the contract or each other, and that
    is enforced in the data rather than in the renderer: every brief string is one line
-   (`isLine` / `isText`), so no field can carry the line break that would forge a heading or
+   (`isLine` / `isText`), so no field can carry the line break that would fabricate a heading or
    a second manifest row. An `Example`'s two sides are the single exception, because they
    carry code — `exampleToLines` fences them, which makes them content rather than structure.
 5. **Mechanism, never policy.** The module decides nothing about a task: `deriveTask` maps
@@ -817,11 +817,11 @@ These invariants hold across `src/core` and this guide:
    gate: one assumption answering two related gaps would otherwise be refused for arithmetic.
    What ships is the closed vocabularies, the exact contract, the gate, the pin, and the
    projections.
-6. **Guard totality and mechanism parity.** Every validator is a total guard: adversarial
+6. **Guard totality and mechanism parity.** Every validator is a total guard: untrusted
    input returns `false`, never throws. The hand-composed guards and the compiled shape
    contract are independent mechanisms over one vocabulary, held in lockstep by
    [`tests/src/core/shapers.test.ts`](../tests/src/core/shapers.test.ts), which drives both
-   over one value set. That test is the guarantee, and it is a real one: adding a property to
+   over one value set. That test is the proof, and it is a real one: adding a property to
    `briefShape` that `Brief` does not have turns its assertions red.
    The contract returns `ContractInterface<Infer<typeof briefShape>>`; runtime lockstep tests, rather than
    its return type, compare the shape with `isBrief`.
@@ -900,7 +900,7 @@ you dispatch. Precedence is `authority`, in rank order, index 0 winning every co
 executor has to open what it obeys, so a ranked path always also sits in `read`, `edit`, or
 `locked`, and the `granted` rule refuses a brief where one does not. Read the partitions to
 decide what may be touched and `authority` to decide what wins. Never union the partitions
-with `authority` — that was already wrong before `authority` existed, since `forbidden` is an exclusion rather than a
+with `authority` — that was already wrong before `authority` existed, because `forbidden` is an exclusion rather than a
 grant. It is projected as paths rather than left to `prompt` because a machine consumer must
 not have to parse a document written for a model to discover mandatory authority.
 
@@ -1249,7 +1249,7 @@ This package follows `@orkestrel/reason` and `@orkestrel/interpret` and adds not
 - Read `refusals` where code read `errors` on `Briefing.verdict` or on what `gate` returns. `success` is false exactly when `refusals` or `faults` holds an entry, and each refusal names its `cause`. `validateBrief` keeps `errors` and `warnings`, because they are validation text.
 - Return `refusals` where a borrowed reasoner's logical result returned `errors`. The compiler's ownership copy names `refusals` among the members it captures, and a logical result without it fails `isLogicalResult`.
 - Return each check's result with its `check` beside `state` and `actual` where a borrowed evaluator returned `field`.
-- Give a borrowed `interpret` engine an `amend` method beside `narrate`, as `InterpretInterface` now requires.
+- Give a borrowed `interpret` engine an `amend` method beside `narrate`, as `InterpretInterface` requires.
 
 ## Tests
 
@@ -1257,7 +1257,7 @@ This package follows `@orkestrel/reason` and `@orkestrel/interpret` and adds not
 - [`tests/src/core/BriefCompiler.test.ts`](../tests/src/core/BriefCompiler.test.ts) — the `interpret` → `draft` → `gate` → `pin` pipeline, stage order and records, the interpret-skip path, caller-over-derived merging, fail-closed blocking (questions, the `BLOCKED` failure, the absent brief), `gate` verdict tracing, event sequences (`compile` versus `block`), owned-versus-borrowed engine teardown, idempotent `destroy`, and `DESTROYED` throws.
 - [`tests/src/core/BriefManager.test.ts`](../tests/src/core/BriefManager.test.ts) — content-hash id minting, version bump only on content change, the `remove` forms, per-event emissions, and destroy semantics.
 - [`tests/src/core/helpers.test.ts`](../tests/src/core/helpers.test.ts) — every builder's output shape, every projection, the derivations and their off-vocabulary `undefined`, `pinBrief` determinism and idempotence, `buildGateDefinition`'s rule list against `findUnmetRules` over one value set, `validateBrief` errors and warnings, and the `find*` leaves.
-- [`tests/src/core/validators.test.ts`](../tests/src/core/validators.test.ts) — each guard accepts valid and rejects invalid plus adversarial junk, exact-record semantics, and off-vocabulary rejection.
+- [`tests/src/core/validators.test.ts`](../tests/src/core/validators.test.ts) — each guard accepts valid and rejects invalid and unexpected junk, exact-record semantics, and off-vocabulary rejection.
 - [`tests/src/core/shapers.test.ts`](../tests/src/core/shapers.test.ts) — the shape family against the guard family over one value set, JSON Schema essentials, and seeded generate round-trips.
 - [`tests/src/core/parsers.test.ts`](../tests/src/core/parsers.test.ts) — `parseBrief` guard soundness in both directions, its JSON round-trip, and the intake contrast: `assertBrief` returning its argument by identity where `parseBrief` returns a graph sharing no reference with the source.
 - [`tests/src/core/cloners.test.ts`](../tests/src/core/cloners.test.ts) — `captureValue` over a source carrying a prototype accessor, an unknown own accessor, an uncloneable leaf, a cycle, and a shared branch, plus the source whose own members cannot be read at all.

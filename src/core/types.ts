@@ -153,7 +153,7 @@ export interface Example {
  *
  * It carries no classifier for a different reason than a reference does. A reference has none
  * because its container already fixes what it is; a citation has none because the closed
- * vocabulary this once held — `docs`, `spec`, `api`, `standard` — was a document taxonomy no
+ * vocabulary earlier revisions held — `docs`, `spec`, `api`, `standard` — was a document taxonomy no
  * mechanism read, and its members were not disjoint, so a page documenting an API or a
  * specification that is also a standard forced an arbitrary choice.
  *

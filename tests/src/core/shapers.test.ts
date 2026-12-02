@@ -138,7 +138,7 @@ describe('line terminators across both mechanisms', () => {
 		},
 	)
 
-	it('accepts the same values on both sides once the terminator is gone', () => {
+	it('accepts the same values on both sides after the terminator is gone', () => {
 		// The control: the earlier refusals must come from the terminator, not from the shape.
 		const clean = { path: 'a b', note: 'the file under repair' }
 		expect(isReference(clean)).toBe(true)

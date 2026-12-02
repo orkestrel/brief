@@ -233,9 +233,9 @@ describe('ShiftingAccessorInterpretation and ShiftingForeignInterpretation', () 
 })
 
 describe('buildAdversarialValues', () => {
-	// A proxy in the corpus throws on `in`, `instanceof`, and a prototype read, so each reader
-	// below passes a value through `types.isProxy` before it touches the value's own structure.
-	it('includes a self-referential object and a null-prototype hostile record', () => {
+	// A proxy in the corpus throws on `in`, `instanceof`, and a prototype read, so each
+	// following reader passes a value through `types.isProxy` before it touches the value's own structure.
+	it('includes a self-referential object and a null-prototype untrusted record', () => {
 		const values = buildAdversarialValues()
 		const cyclic = values.find(
 			(value): value is Record<string, unknown> =>
@@ -259,7 +259,7 @@ describe('buildAdversarialValues', () => {
 		expect(hostile?.['__proto__']).toEqual({ polluted: true })
 	})
 
-	it('carries the installed hostile corpus whole beside its own values', () => {
+	it('carries the installed untrusted-value corpus whole beside its own values', () => {
 		const values = buildAdversarialValues()
 		const corpus = createHostileValues()
 		// The control: the corpus holds proxies, so a list that dropped it would count none.
@@ -459,7 +459,7 @@ describe('remaining brief setup helpers', () => {
 })
 
 describe('matrix verification setup helpers', () => {
-	it('builds a real brief matching readiness subject measures via `buildReadinessSubjectBrief`', () => {
+	it('builds a real brief matching readiness subject measures through `buildReadinessSubjectBrief`', () => {
 		const brief = buildReadinessSubjectBrief({
 			blocking: 1,
 			outcomes: 1,
@@ -477,7 +477,7 @@ describe('matrix verification setup helpers', () => {
 		expect(brief.manifest.locked[0]?.path).toBe('src/shared.ts')
 	})
 
-	it('builds verdict reasoners via `buildReasonerForVerdict` for met, unmet, unread, and missing', () => {
+	it('builds verdict reasoners through `buildReasonerForVerdict` for met, unmet, unread, and missing', () => {
 		expect(buildReasonerForVerdict('met')).toBeUndefined()
 		const unmet = buildReasonerForVerdict('unmet')
 		expect(unmet).toBeDefined()
@@ -495,7 +495,7 @@ describe('matrix verification setup helpers', () => {
 		throwing.destroy()
 	})
 
-	it('observes readiness outcomes and distinct cases via `observeReadinessSubject` and `buildReadinessCases`', () => {
+	it('observes readiness outcomes and distinct cases through `observeReadinessSubject` and `buildReadinessCases`', () => {
 		const observed = observeReadinessSubject({
 			blocking: 0,
 			outcomes: 1,
@@ -519,7 +519,7 @@ describe('matrix verification setup helpers', () => {
 		expect(cases.length).toBeGreaterThan(100)
 	})
 
-	it('observes manager transitions and scenarios via `executeManagerEvent`, `observeManagerTransition`, `buildManagerCases`, and `buildManagerScenarios`', () => {
+	it('observes manager transitions and scenarios through `executeManagerEvent`, `observeManagerTransition`, `buildManagerCases`, and `buildManagerScenarios`', () => {
 		const manager = createBriefManager()
 		const record = manager.add(buildReadyBrief())
 		expect(executeManagerEvent(manager, 'read', record.id)).toBe('answered')
