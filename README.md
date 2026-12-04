@@ -19,7 +19,7 @@ npm install @orkestrel/brief
 
 ## Requirements
 
-- Node.js >= 22.12.0, matching the `engines` field in `package.json`
+- Node.js >= 22.18.0, matching the `engines` field in `package.json`
 - ESM and CommonJS entry points, selected by the `exports` field in `package.json`
 
 ## Usage
