@@ -260,10 +260,12 @@ either door records `INTERPRET_FAILED` instead of throwing out of `compile`.
 | `isOutput`        | const | `Guard<Output>`        | Checks whether the value is a well-formed `Output` — `format` on the closed vocabulary.          |
 | `isProof`         | const | `Guard<Proof>`         | Checks whether the value is a well-formed `Proof`.                                               |
 | `isBrief`         | const | `Guard<Brief>`         | Checks whether the value satisfies the whole exact-record `Brief` contract.                      |
+| `isBriefInput`    | const | `Guard<BriefInput>`    | Checks whether the value satisfies the whole exact-record `BriefInput` contract.                 |
 
 ```ts
 import {
 	isBrief,
+	isBriefInput,
 	isGap,
 	isProof,
 	isTask,
@@ -299,6 +301,7 @@ isOutput({ format: 'diff' }) // true
 isOutputFormat('diff') // true
 isProof({ text: 'tests pass', command: 'npm run test:src:core' }) // true
 isBrief({ task: { operation: 'plan', domain: 'ops', statement: 'x.' } }) // false — sections missing
+isBriefInput({ text: 'Refactor useForm.' }) // true
 ```
 
 ### Shapers

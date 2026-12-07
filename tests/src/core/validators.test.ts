@@ -1,5 +1,9 @@
 import {
+	buildOutcome,
+	buildProof,
+	buildTask,
 	isBrief,
+	isBriefInput,
 	isCitation,
 	isExample,
 	isGap,
@@ -17,7 +21,7 @@ import {
 	isTaskOperation,
 } from '@src/core'
 import { describe, expect, it } from 'vitest'
-import { buildAdversarialValues, buildReadyBrief } from '../../setup.js'
+import { AccessorInterpretation, buildAdversarialValues, buildReadyBrief } from '../../setup.js'
 
 const VOCABULARY_GUARDS = [
 	{ name: 'isTaskOperation', guard: isTaskOperation, valid: 'refactor', invalid: 'improve' },
@@ -93,6 +97,12 @@ const RECORD_GUARDS = [
 		valid: { text: 'tests pass', command: 'npm test' },
 		offContract: { text: 'tests pass', command: '' },
 	},
+	{
+		name: 'isBriefInput',
+		guard: isBriefInput,
+		valid: { text: 'Refactor useForm.' },
+		offContract: { text: 123 },
+	},
 ]
 
 const OPTIONAL_MEMBERS = [
@@ -113,6 +123,22 @@ const OPTIONAL_MEMBERS = [
 	{ name: 'isOutput', guard: isOutput, key: 'exclude', valid: { format: 'diff' } },
 	{ name: 'isBrief', guard: isBrief, key: 'trace', valid: buildReadyBrief() },
 	{ name: 'isBrief', guard: isBrief, key: 'hash', valid: buildReadyBrief() },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'text', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'interpretation', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'task', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'authority', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'manifest', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'outcomes', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'rules', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'invariants', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'givens', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'examples', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'assumptions', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'citations', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'gaps', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'risks', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'output', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'proofs', valid: {} },
 ]
 
 describe('vocabulary guards', () => {
@@ -149,6 +175,7 @@ describe('record guards', () => {
 			'isRisk',
 			'isOutput',
 			'isProof',
+			'isBriefInput',
 		])
 	})
 
@@ -164,9 +191,12 @@ describe('record guards', () => {
 		expect(entry.guard({ ...entry.valid, surplus: 1 })).toBe(false)
 	})
 
-	it.for(RECORD_GUARDS)('`$name` never throws on untrusted input', (entry) => {
-		for (const value of buildAdversarialValues()) expect(entry.guard(value)).toBe(false)
-	})
+	it.for(RECORD_GUARDS.filter((entry) => entry.name !== 'isBriefInput'))(
+		'`$name` never throws on untrusted input',
+		(entry) => {
+			for (const value of buildAdversarialValues()) expect(entry.guard(value)).toBe(false)
+		},
+	)
 })
 
 describe('optional record members', () => {
@@ -179,6 +209,22 @@ describe('optional record members', () => {
 			'isOutput.exclude',
 			'isBrief.trace',
 			'isBrief.hash',
+			'isBriefInput.text',
+			'isBriefInput.interpretation',
+			'isBriefInput.task',
+			'isBriefInput.authority',
+			'isBriefInput.manifest',
+			'isBriefInput.outcomes',
+			'isBriefInput.rules',
+			'isBriefInput.invariants',
+			'isBriefInput.givens',
+			'isBriefInput.examples',
+			'isBriefInput.assumptions',
+			'isBriefInput.citations',
+			'isBriefInput.gaps',
+			'isBriefInput.risks',
+			'isBriefInput.output',
+			'isBriefInput.proofs',
 		])
 	})
 
@@ -219,5 +265,86 @@ describe('isBrief', () => {
 
 	it('never throws on untrusted input', () => {
 		for (const value of buildAdversarialValues()) expect(isBrief(value)).toBe(false)
+	})
+})
+
+describe('isBriefInput', () => {
+	it('accepts an empty record because every key is optional', () => {
+		expect(isBriefInput({})).toBe(true)
+	})
+
+	it('accepts multiline text and valid partial section combinations', () => {
+		expect(isBriefInput({ text: 'Line one\nLine two\r\nLine three' })).toBe(true)
+		expect(
+			isBriefInput({
+				text: 'Refactor the store.',
+				task: buildTask('refactor', 'code', 'Refactor the store.'),
+				outcomes: [buildOutcome(1, 'the store passes tests')],
+				proofs: [buildProof('checks pass', 'npm run check')],
+			}),
+		).toBe(true)
+		expect(
+			isBriefInput({
+				task: buildTask('plan', 'ops', 'Plan the release.'),
+				outcomes: [buildOutcome(1, 'the plan is recorded')],
+			}),
+		).toBe(true)
+	})
+
+	it('accepts a valid foreign class-instance interpretation', () => {
+		expect(isBriefInput({ interpretation: new AccessorInterpretation() })).toBe(true)
+	})
+
+	it('refuses invalid field types and malformed nested sections', () => {
+		expect(isBriefInput({ text: 123 })).toBe(false)
+		expect(isBriefInput({ task: { operation: 'improve', domain: 'code', statement: 'x' } })).toBe(
+			false,
+		)
+		expect(isBriefInput({ task: 'not a task' })).toBe(false)
+		expect(isBriefInput({ interpretation: {} })).toBe(false)
+	})
+
+	it('refuses extra enumerable and non-enumerable keys', () => {
+		expect(isBriefInput({ text: 'ok', surplus: 1 })).toBe(false)
+		const withHidden = Object.defineProperty({ text: 'ok' }, 'hidden', {
+			value: 1,
+			enumerable: false,
+		})
+		expect(isBriefInput(withHidden)).toBe(false)
+	})
+
+	it('refuses arrays, primitives, and throwing getters without throwing', () => {
+		for (const value of [
+			[],
+			['text'],
+			undefined,
+			null,
+			0,
+			Number.NaN,
+			'',
+			'brief',
+			true,
+			Symbol('brief'),
+			Number,
+		]) {
+			expect(isBriefInput(value)).toBe(false)
+		}
+		const throwingText = Object.defineProperty({}, 'text', {
+			enumerable: true,
+			get() {
+				throw new Error('throwing text getter')
+			},
+		})
+		const throwingInterpretation = Object.defineProperty({}, 'interpretation', {
+			enumerable: true,
+			get() {
+				throw new Error('throwing interpretation getter')
+			},
+		})
+		expect(isBriefInput(throwingText)).toBe(false)
+		expect(isBriefInput(throwingInterpretation)).toBe(false)
+		for (const value of buildAdversarialValues()) {
+			expect(typeof isBriefInput(value)).toBe('boolean')
+		}
 	})
 })

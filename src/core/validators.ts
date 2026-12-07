@@ -1,6 +1,7 @@
 import type { Guard } from '@orkestrel/contract'
 import type {
 	Brief,
+	BriefInput,
 	Citation,
 	Example,
 	Gap,
@@ -29,6 +30,7 @@ import {
 	literalOf,
 	recordOf,
 } from '@orkestrel/contract'
+import { isInterpretation } from '@orkestrel/interpret'
 import {
 	LINE_BREAK_PATTERN,
 	OUTPUT_FORMATS,
@@ -276,4 +278,46 @@ export const isBrief: Guard<Brief> = recordOf(
 		hash: isLine,
 	},
 	['trace', 'hash'],
+)
+
+/**
+ * Checks whether the value satisfies the whole exact-record `BriefInput` contract.
+ *
+ * @remarks
+ * All 16 keys are optional, so `{}` satisfies `BriefInput` structurally. Global Layer 0
+ * sniffers must use `isBrief` rather than `isBriefInput` to recognize a complete brief.
+ *
+ * @param value - The value to inspect.
+ * @returns True if `value` satisfies the whole exact-record `BriefInput` contract; false
+ *   otherwise.
+ *
+ * @example
+ * ```ts
+ * import { isBriefInput } from '@orkestrel/brief'
+ *
+ * isBriefInput({ text: 'Refactor the store.' }) // true
+ * isBriefInput({}) // true — every key is optional
+ * isBriefInput({ surplus: 1 }) // false — unknown key refused
+ * ```
+ */
+export const isBriefInput: Guard<BriefInput> = recordOf(
+	{
+		text: isString,
+		interpretation: isInterpretation,
+		task: isTask,
+		authority: arrayOf(isReference),
+		manifest: isManifest,
+		outcomes: arrayOf(isOutcome),
+		rules: arrayOf(isLine),
+		invariants: arrayOf(isLine),
+		givens: arrayOf(isGiven),
+		examples: arrayOf(isExample),
+		assumptions: arrayOf(isLine),
+		citations: arrayOf(isCitation),
+		gaps: arrayOf(isGap),
+		risks: arrayOf(isRisk),
+		output: isOutput,
+		proofs: arrayOf(isProof),
+	},
+	true,
 )
