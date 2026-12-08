@@ -191,6 +191,9 @@ export function buildFailingInterpret(): InterpretInterface {
 		get emitter() {
 			return real.emitter
 		},
+		get narrator() {
+			return real.narrator
+		},
 		interpret: () => {
 			throw new Error('the interpret engine failed')
 		},
@@ -237,6 +240,9 @@ export function buildForeignInterpret(value: unknown): InterpretInterface {
 	return {
 		get emitter() {
 			return real.emitter
+		},
+		get narrator() {
+			return real.narrator
 		},
 		interpret: (text: string) => ({
 			...real.interpret(text),
@@ -473,6 +479,9 @@ export function buildShiftingInterpret(): InterpretInterface {
 		get emitter() {
 			return real.emitter
 		},
+		get narrator() {
+			return real.narrator
+		},
 		interpret: () => new ShiftingForeignInterpretation(),
 		add: (recipe) => {
 			real.add(recipe)
@@ -499,6 +508,9 @@ export function buildAccessorInterpret(): InterpretInterface {
 	return {
 		get emitter() {
 			return real.emitter
+		},
+		get narrator() {
+			return real.narrator
 		},
 		interpret: () => new AccessorInterpretation(),
 		add: (recipe) => {
