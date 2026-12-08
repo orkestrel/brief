@@ -1,4 +1,4 @@
-import type { EmitterInterface } from '@orkestrel/emitter'
+import type { EmitterErrorHandler, EmitterHooks, EmitterInterface } from '@orkestrel/emitter'
 import type { RecordOptions } from '@orkestrel/interpret'
 import type {
 	Brief,
@@ -8,7 +8,20 @@ import type {
 	BriefRecord,
 } from './types.js'
 import { Emitter } from '@orkestrel/emitter'
-import { isString } from '@orkestrel/contract'
+import {
+	attempt,
+	defaultOption,
+	errorToMessage,
+	holds,
+	isArray,
+	isFunction,
+	isRecord,
+	isString,
+	optionalOption,
+	optionFaultToError,
+	pickDefined,
+	resolveOptions,
+} from '@orkestrel/contract'
 import { snapshotBrief } from './cloners.js'
 import { BriefError } from './errors.js'
 import { briefToContent, briefToHash, briefToTrace } from './helpers.js'
@@ -38,10 +51,27 @@ export class BriefManager implements BriefManagerInterface {
 	#destroyed = false
 
 	constructor(options?: BriefManagerOptions) {
-		// One read per option; a second read lets a getter answer differently.
-		const hooks = options?.on
-		const failed = options?.error
-		const seeds = options?.briefs ?? []
+		const resolved = resolveOptions(
+			options,
+			{
+				briefs: defaultOption((value): value is readonly Brief[] => isArray(value), []),
+				on: optionalOption((value): value is EmitterHooks<BriefManagerEventMap> =>
+					holds(() => isRecord(value)),
+				),
+				error: optionalOption((value): value is EmitterErrorHandler => isFunction(value)),
+			},
+			{
+				door: 'BriefManager',
+				refuse: (fault) => {
+					const detail = optionFaultToError(fault, 'BriefManager')
+					return new BriefError('INVALID', detail.message, {
+						faults: [fault],
+						...(detail.cause === undefined ? {} : { cause: detail.cause }),
+					})
+				},
+			},
+		)
+		const seeds = resolved.briefs
 		// Seeding is ALL-OR-NOTHING. `add` throws INVALID for an off-contract or colliding
 		// entry, so seeding straight into the registry emitted `add` for earlier entries and
 		// then abandoned a constructor that never returns — hooks observing ids for an instance
@@ -52,10 +82,17 @@ export class BriefManager implements BriefManagerInterface {
 			const record = this.#stage(entry, staged)
 			staged.set(record.id, record)
 		}
-		this.#emitter = new Emitter<BriefManagerEventMap>({
-			...(hooks === undefined ? {} : { on: hooks }),
-			...(failed === undefined ? {} : { error: failed }),
-		})
+		const emitterAttempt = attempt(
+			() =>
+				new Emitter<BriefManagerEventMap>(pickDefined({ on: resolved.on, error: resolved.error })),
+		)
+		if (!emitterAttempt.success) {
+			throw new BriefError('INVALID', errorToMessage(emitterAttempt.error), {
+				field: 'on',
+				cause: emitterAttempt.error,
+			})
+		}
+		this.#emitter = emitterAttempt.value
 		for (const record of staged.values()) this.#commit(record)
 	}
 

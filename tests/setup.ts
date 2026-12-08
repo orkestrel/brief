@@ -51,6 +51,7 @@ import type {
 	Intent,
 	Interpretation,
 	InterpretInterface,
+	InterpretTurnOptions,
 	StageFailure,
 	StageRecord,
 } from '@orkestrel/interpret'
@@ -215,6 +216,93 @@ export function buildFailingInterpret(): InterpretInterface {
 	}
 }
 
+class DelegatingInterpret implements InterpretInterface {
+	readonly #real: InterpretInterface
+	readonly #handleSingle: (text: string, options?: InterpretTurnOptions) => Interpretation
+	readonly #handleBatch:
+		| ((texts: readonly string[], options?: InterpretTurnOptions) => readonly Interpretation[])
+		| undefined
+
+	constructor(
+		real: InterpretInterface,
+		handleSingle: (text: string, options?: InterpretTurnOptions) => Interpretation,
+		handleBatch?: (
+			texts: readonly string[],
+			options?: InterpretTurnOptions,
+		) => readonly Interpretation[],
+	) {
+		this.#real = real
+		this.#handleSingle = handleSingle
+		this.#handleBatch = handleBatch
+	}
+
+	get emitter() {
+		return this.#real.emitter
+	}
+
+	get narrator() {
+		return this.#real.narrator
+	}
+
+	interpret(texts: readonly string[], options?: InterpretTurnOptions): readonly Interpretation[]
+	interpret(text: string, options?: InterpretTurnOptions): Interpretation
+	interpret(
+		input: string | readonly string[],
+		options?: InterpretTurnOptions,
+	): Interpretation | readonly Interpretation[] {
+		if (typeof input === 'string') return this.#handleSingle(input, options)
+		if (this.#handleBatch !== undefined) return this.#handleBatch(input, options)
+		return input.map((segment) => this.#handleSingle(segment, options))
+	}
+
+	add(recipe: Parameters<InterpretInterface['add']>[0]): void {
+		this.#real.add(recipe)
+	}
+
+	remove(ids: readonly string[]): boolean
+	remove(id: string): boolean
+	remove(): void
+	remove(idOrIds?: string | readonly string[]): boolean | void {
+		if (idOrIds === undefined) return this.#real.remove()
+		if (typeof idOrIds === 'string') return this.#real.remove(idOrIds)
+		return this.#real.remove(idOrIds)
+	}
+
+	recipe(id: string) {
+		return this.#real.recipe(id)
+	}
+
+	recipes() {
+		return this.#real.recipes()
+	}
+
+	describe(definition: Parameters<InterpretInterface['describe']>[0]) {
+		return this.#real.describe(definition)
+	}
+
+	narrate: InterpretInterface['narrate'] = (...args) =>
+		Reflect.apply(this.#real.narrate, this.#real, args)
+
+	amend: InterpretInterface['amend'] = (...args) =>
+		Reflect.apply(this.#real.amend, this.#real, args)
+
+	destroy(): void {
+		this.#real.destroy()
+	}
+}
+
+/** Returns a delegating interpret engine whose single or batch interpretation handlers are overridden. */
+export function buildDelegatingInterpret(
+	real: InterpretInterface,
+	handleSingle: (text: string, options?: InterpretTurnOptions) => Interpretation,
+	handleBatch?: (
+		texts: readonly string[],
+		options?: InterpretTurnOptions,
+	) => readonly Interpretation[],
+): InterpretInterface {
+	return new DelegatingInterpret(real, handleSingle, handleBatch)
+}
+
 /**
  * Returns an interpret engine whose entity carries whatever value the caller names.
  *
@@ -237,33 +325,11 @@ export function buildForeignInterpret(value: unknown): InterpretInterface {
 			}),
 		},
 	})
-	return {
-		get emitter() {
-			return real.emitter
-		},
-		get narrator() {
-			return real.narrator
-		},
-		interpret: (text: string) => ({
-			...real.interpret(text),
-			entities: [{ name: 'callback', value, provenance: { category: 'computed' }, confidence: 1 }],
-			ambiguities: [
-				{ field: 'output', question: 'Diff or files?', candidates: [], required: true },
-			],
-		}),
-		add: (recipe) => {
-			real.add(recipe)
-		},
-		remove: real.remove.bind(real),
-		recipe: (id) => real.recipe(id),
-		recipes: () => real.recipes(),
-		describe: (definition) => real.describe(definition),
-		narrate: real.narrate.bind(real),
-		amend: real.amend.bind(real),
-		destroy: () => {
-			real.destroy()
-		},
-	}
+	return new DelegatingInterpret(real, (text, options) => ({
+		...real.interpret(text, options),
+		entities: [{ name: 'callback', value, provenance: { category: 'computed' }, confidence: 1 }],
+		ambiguities: [{ field: 'output', question: 'Diff or files?', candidates: [], required: true }],
+	}))
 }
 
 /**
@@ -474,28 +540,7 @@ export class ShiftingForeignInterpretation implements Interpretation {
 
 /** Returns a borrowed engine that yields the shifting function-valued interpretation. */
 export function buildShiftingInterpret(): InterpretInterface {
-	const real = createInterpret()
-	return {
-		get emitter() {
-			return real.emitter
-		},
-		get narrator() {
-			return real.narrator
-		},
-		interpret: () => new ShiftingForeignInterpretation(),
-		add: (recipe) => {
-			real.add(recipe)
-		},
-		remove: real.remove.bind(real),
-		recipe: (id) => real.recipe(id),
-		recipes: () => real.recipes(),
-		describe: (definition) => real.describe(definition),
-		narrate: real.narrate.bind(real),
-		amend: real.amend.bind(real),
-		destroy: () => {
-			real.destroy()
-		},
-	}
+	return new DelegatingInterpret(createInterpret(), () => new ShiftingForeignInterpretation())
 }
 
 /**
@@ -504,28 +549,7 @@ export function buildShiftingInterpret(): InterpretInterface {
  * {@link AccessorInterpretation}. Every other member delegates to a real engine.
  */
 export function buildAccessorInterpret(): InterpretInterface {
-	const real = createInterpret()
-	return {
-		get emitter() {
-			return real.emitter
-		},
-		get narrator() {
-			return real.narrator
-		},
-		interpret: () => new AccessorInterpretation(),
-		add: (recipe) => {
-			real.add(recipe)
-		},
-		remove: real.remove.bind(real),
-		recipe: (id) => real.recipe(id),
-		recipes: () => real.recipes(),
-		describe: (definition) => real.describe(definition),
-		narrate: real.narrate.bind(real),
-		amend: real.amend.bind(real),
-		destroy: () => {
-			real.destroy()
-		},
-	}
+	return new DelegatingInterpret(createInterpret(), () => new AccessorInterpretation())
 }
 
 /**

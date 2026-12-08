@@ -16,4 +16,22 @@ describe('isBriefError context', () => {
 		expect(isBriefError(error)).toBe(true)
 		expect(error.context).toBe(Math.max)
 	})
+
+	it('accepts every documented BriefErrorCode and rejects bogus codes or plain errors', () => {
+		for (const code of [
+			'INTERPRET_FAILED',
+			'DRAFT_FAILED',
+			'GATE_FAILED',
+			'PIN_FAILED',
+			'BLOCKED',
+			'INVALID',
+			'DESTROYED',
+		] as const) {
+			expect(isBriefError(new BriefError(code, 'msg'))).toBe(true)
+		}
+		const bogus = new BriefError('INVALID', 'bogus')
+		Object.defineProperty(bogus, 'code', { value: 'BOGUS' })
+		expect(isBriefError(bogus)).toBe(false)
+		expect(isBriefError(new Error('plain'))).toBe(false)
+	})
 })

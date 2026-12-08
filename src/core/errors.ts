@@ -1,5 +1,5 @@
 import type { BriefErrorCode } from './types.js'
-import { holds, INTRINSICS, isFunction, isInstance, isObject, literalOf } from '@orkestrel/contract'
+import { holds, INTRINSICS, isFunction, isInstance, isObject } from '@orkestrel/contract'
 
 /**
  * Represents the one error class this package throws.
@@ -63,15 +63,13 @@ export function isBriefError(value: unknown): value is BriefError {
 		const code = INTRINSICS.reflect.read(value, 'code')
 		const context = INTRINSICS.reflect.read(value, 'context')
 		return (
-			literalOf(
-				'INTERPRET_FAILED',
-				'DRAFT_FAILED',
-				'GATE_FAILED',
-				'PIN_FAILED',
-				'BLOCKED',
-				'INVALID',
-				'DESTROYED',
-			)(code) &&
+			(code === 'INTERPRET_FAILED' ||
+				code === 'DRAFT_FAILED' ||
+				code === 'GATE_FAILED' ||
+				code === 'PIN_FAILED' ||
+				code === 'BLOCKED' ||
+				code === 'INVALID' ||
+				code === 'DESTROYED') &&
 			(context === undefined || isObject(context) || isFunction(context))
 		)
 	})

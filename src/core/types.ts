@@ -260,17 +260,24 @@ export interface Brief {
  *
  * @remarks
  * `text`, `interpretation`, and the caller-authored sections are SEPARATE classes of input.
- * `text` selects the interpret stage. `interpretation` supplies that stage's result
- * directly: with no `text` it drives `deriveTask`, `deriveGivens`, and `deriveGaps` without
- * running the language pipeline at all, and with `text` present it is also the FALLBACK the
- * draft uses when the interpret engine throws. Every remaining key is a caller-authored
- * section merged OVER whatever the draft derived.
+ * `text` or `segments` selects the interpret stage (`segments` supplies pre-split sections
+ * directly so multi-page specs compile beyond single-turn text limits; a single oversized
+ * `text` is split deterministically at heading or paragraph boundaries). When both `segments`
+ * and `text` are supplied, `segments` takes precedence and `text` is ignored; an empty
+ * `segments` array supplies zero chunks and skips the interpret stage cleanly. `interpretation`
+ * supplies that stage's result directly: with neither `text` nor non-empty `segments` it
+ * drives `deriveTask`, `deriveGivens`, and `deriveGaps` without running the language pipeline
+ * at all, and with `text` or `segments` present it is also the FALLBACK the draft uses when
+ * the interpret engine throws. Every remaining key is a caller-authored section merged OVER
+ * whatever the draft derived.
  *
- * Supplying both `text` and `interpretation` is therefore meaningful: the engine's result
- * wins when it succeeds, and the supplied one carries the compile when it does not.
+ * Supplying both `text` (or `segments`) and `interpretation` is therefore meaningful: the
+ * engine's result wins when it succeeds, and the supplied one carries the compile when it
+ * does not.
  */
 export interface BriefInput {
 	readonly text?: string
+	readonly segments?: readonly string[]
 	readonly interpretation?: Interpretation
 	readonly task?: Task
 	readonly authority?: readonly Reference[]
@@ -289,16 +296,19 @@ export interface BriefInput {
 }
 
 /**
- * Records the `interpret` phase snapshot — raw text in, an `Interpretation` out.
+ * Records the `interpret` phase snapshot — raw text or segments in, an `Interpretation` out.
  *
  * @remarks
  * `output` is absent exactly when `error` is present, which is what makes the phase
- * failure derivable rather than stored twice.
+ * failure derivable rather than stored twice. `outputs` is absent on `error` and on single-turn
+ * unsplit `text` compiles, and holds each chunk's ordered `Interpretation` alongside merged
+ * primary `output` on segmented or auto-split compiles.
  */
 export interface InterpretStageRecord {
 	readonly stage: 'interpret'
-	readonly input: string
+	readonly input: string | readonly string[]
 	readonly output?: Interpretation
+	readonly outputs?: readonly Interpretation[]
 	readonly error?: string
 }
 
@@ -357,7 +367,9 @@ export interface BriefStageFailure {
  * Nor is the caller's `text` echoed back. It is the caller's own value on the direct
  * path, and `interpretation.text` on the interpret path, so storing it here would be one
  * fact in two places. `interpretation` and `verdict` are the originating packages' own
- * types — import them from `@orkestrel/interpret` and `@orkestrel/reason`.
+ * types — import them from `@orkestrel/interpret` and `@orkestrel/reason`. When the input
+ * ran segmented or split across chunks, `interpretations` carries every chunk's ordered
+ * `Interpretation` snapshot alongside merged `interpretation`.
  *
  * `digest` identifies this OUTCOME — the brief, the questions, and the failures together — so
  * two identical compiles share it and a refused compile has one the same way a complete one does.
@@ -367,6 +379,7 @@ export interface BriefStageFailure {
  */
 export interface Briefing {
 	readonly interpretation?: Interpretation
+	readonly interpretations?: readonly Interpretation[]
 	readonly brief?: Brief
 	readonly questions: readonly Gap[]
 	readonly verdict?: LogicalResult

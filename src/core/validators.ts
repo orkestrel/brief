@@ -284,7 +284,7 @@ export const isBrief: Guard<Brief> = recordOf(
  * Checks whether the value satisfies the whole exact-record `BriefInput` contract.
  *
  * @remarks
- * All 16 keys are optional, so `{}` satisfies `BriefInput` structurally. Global Layer 0
+ * All 17 keys are optional, so `{}` satisfies `BriefInput` structurally. Global Layer 0
  * sniffers must use `isBrief` rather than `isBriefInput` to recognize a complete brief.
  *
  * @param value - The value to inspect.
@@ -303,6 +303,7 @@ export const isBrief: Guard<Brief> = recordOf(
 export const isBriefInput: Guard<BriefInput> = recordOf(
 	{
 		text: isString,
+		segments: arrayOf(isString),
 		interpretation: isInterpretation,
 		task: isTask,
 		authority: arrayOf(isReference),

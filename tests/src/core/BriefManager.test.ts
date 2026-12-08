@@ -375,4 +375,42 @@ describe('BriefManager teardown', () => {
 		expect(readBriefCode(error)).toBe('DESTROYED')
 		expect(readBriefCode(new Error('unrelated'))).toBeUndefined()
 	})
+
+	it('refuses unknown, mistyped, and throwing constructor options with BriefError INVALID', () => {
+		const extra = captureError(() =>
+			Reflect.apply(createBriefManager, undefined, [{ extra: true }]),
+		)
+		expect(isBriefError(extra)).toBe(true)
+		expect(readBriefCode(extra)).toBe('INVALID')
+
+		const mistyped = captureError(() =>
+			Reflect.apply(createBriefManager, undefined, [{ briefs: 'not-an-array' }]),
+		)
+		expect(isBriefError(mistyped)).toBe(true)
+		expect(readBriefCode(mistyped)).toBe('INVALID')
+
+		const throwingOptions = Object.defineProperty({}, 'briefs', {
+			enumerable: true,
+			get() {
+				throw new Error('boom')
+			},
+		})
+		const throwing = captureError(() =>
+			Reflect.apply(createBriefManager, undefined, [throwingOptions]),
+		)
+		expect(isBriefError(throwing)).toBe(true)
+		expect(readBriefCode(throwing)).toBe('INVALID')
+
+		const throwingOnHook = Object.defineProperty({}, 'add', {
+			enumerable: true,
+			get() {
+				throw new Error('hook boom')
+			},
+		})
+		const badOn = captureError(() =>
+			Reflect.apply(createBriefManager, undefined, [{ on: throwingOnHook }]),
+		)
+		expect(isBriefError(badOn)).toBe(true)
+		expect(readBriefCode(badOn)).toBe('INVALID')
+	})
 })

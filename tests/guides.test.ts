@@ -359,7 +359,7 @@ await new GuideCommand({
 							(key): key is string =>
 								key !== undefined &&
 								body !== undefined &&
-								!new RegExp(`\\boptions\\??\\.${key}\\b`).test(body),
+								!new RegExp(`\\b(?:options|resolved)\\??\\.${key}\\b`).test(body),
 						)
 						.map((key) => `${name}.${key}`)
 				})
@@ -384,7 +384,8 @@ await new GuideCommand({
 					.map((member) => /^\s*readonly\s+([A-Za-z_][A-Za-z0-9_]*)\??:/.exec(member)?.[1])
 					.filter(
 						(key): key is string =>
-							key !== undefined && !new RegExp(`\\boptions\\??\\.${key}\\b`).test(consumers),
+							key !== undefined &&
+							!new RegExp(`\\b(?:options|resolved)\\??\\.${key}\\b`).test(consumers),
 					)
 				expect(dead).toEqual(['neverReadAnywhere'])
 
@@ -392,7 +393,7 @@ await new GuideCommand({
 				// DOES occur in the source as another function's parameter, so a bare-name check
 				// passes here and this one must not.
 				expect(/\bturns\b/.test(consumers)).toBe(true)
-				expect(/\boptions\??\.turns\b/.test(consumers)).toBe(false)
+				expect(/\b(?:options|resolved)\??\.turns\b/.test(consumers)).toBe(false)
 			})
 
 			it('resolves every package symbol a source TSDoc backticks', () => {

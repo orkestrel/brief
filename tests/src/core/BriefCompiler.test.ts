@@ -3,6 +3,7 @@ import type { Interpretation } from '@orkestrel/interpret'
 import {
 	BriefReadCounter,
 	buildChangingInput,
+	buildDelegatingInterpret,
 	buildUnreadableInput,
 	buildThrowingConversion,
 	buildForeignReadings,
@@ -21,8 +22,23 @@ import {
 	INTERPRETATION_MEMBERS,
 	isBriefError,
 } from '@src/core'
-import { createInterpret } from '@orkestrel/interpret'
-import { createLogicalReasoner, createReason } from '@orkestrel/reason'
+import { numberShape, objectShape, optionalShape } from '@orkestrel/contract'
+import {
+	createExtractor,
+	createInterpret,
+	INTERPRET_TEXT_LIMIT,
+	isInterpretation,
+} from '@orkestrel/interpret'
+import {
+	createDeductiveDefinition,
+	createLogicalDefinition,
+	createLogicalReasoner,
+	createOperation,
+	createQuantitativeDefinition,
+	createReason,
+	createSymbolicDefinition,
+	createVariable,
+} from '@orkestrel/reason'
 import { captureError, createRecorder } from '@orkestrel/test'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
@@ -1059,5 +1075,887 @@ describe('BriefCompiler teardown', () => {
 		expect(compiler.emitter.destroyed).toBe(true)
 		expect(compiler.interpret).toBeDefined()
 		expect(compiler.reason).toBeDefined()
+	})
+})
+
+describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option guards', () => {
+	it('refuses unknown, mistyped, and throwing constructor options with BriefError INVALID', () => {
+		const unknown = captureError(() =>
+			Reflect.apply(createBriefCompiler, undefined, [{ surplus: true }]),
+		)
+		expect(isBriefError(unknown)).toBe(true)
+		expect(readBriefCode(unknown)).toBe('INVALID')
+
+		const badInterpret = captureError(() =>
+			Reflect.apply(createBriefCompiler, undefined, [{ interpret: {} }]),
+		)
+		expect(isBriefError(badInterpret)).toBe(true)
+		expect(readBriefCode(badInterpret)).toBe('INVALID')
+
+		const badReason = captureError(() =>
+			Reflect.apply(createBriefCompiler, undefined, [{ reason: {} }]),
+		)
+		expect(isBriefError(badReason)).toBe(true)
+		expect(readBriefCode(badReason)).toBe('INVALID')
+
+		const badActions = captureError(() =>
+			Reflect.apply(createBriefCompiler, undefined, [{ actions: [] }]),
+		)
+		expect(isBriefError(badActions)).toBe(true)
+		expect(readBriefCode(badActions)).toBe('INVALID')
+
+		const throwingDomains = Object.defineProperty({}, 'domains', {
+			enumerable: true,
+			get() {
+				throw new Error('domain getter boom')
+			},
+		})
+		const throwing = captureError(() =>
+			Reflect.apply(createBriefCompiler, undefined, [throwingDomains]),
+		)
+		expect(isBriefError(throwing)).toBe(true)
+		expect(readBriefCode(throwing)).toBe('INVALID')
+
+		const badInterpretArray = captureError(() =>
+			Reflect.apply(createBriefCompiler, undefined, [
+				{
+					interpret: Object.assign([], {
+						interpret: () => ({}),
+						add: () => undefined,
+						remove: () => false,
+						destroy: () => undefined,
+					}),
+				},
+			]),
+		)
+		expect(isBriefError(badInterpretArray)).toBe(true)
+		expect(readBriefCode(badInterpretArray)).toBe('INVALID')
+
+		const badReasonArray = captureError(() =>
+			Reflect.apply(createBriefCompiler, undefined, [
+				{
+					reason: Object.assign([], {
+						reason: () => ({}),
+						destroy: () => undefined,
+					}),
+				},
+			]),
+		)
+		expect(isBriefError(badReasonArray)).toBe(true)
+		expect(readBriefCode(badReasonArray)).toBe('INVALID')
+
+		const throwingOnHook = Object.defineProperty({}, 'compile', {
+			enumerable: true,
+			get() {
+				throw new Error('compile hook boom')
+			},
+		})
+		const badOn = captureError(() =>
+			Reflect.apply(createBriefCompiler, undefined, [{ on: throwingOnHook }]),
+		)
+		expect(isBriefError(badOn)).toBe(true)
+		expect(readBriefCode(badOn)).toBe('INVALID')
+	})
+
+	it('gives segments precedence over text, skips empty segments, and splits oversized segments safely', () => {
+		const compiler = createBriefCompiler({
+			interpret: createInterpret({
+				extractor: createExtractor({
+					actions: { refactor: 'refactor' },
+					domains: { code: ['code', 'store'] },
+				}),
+				recipes: [
+					{
+						id: 'store-budget',
+						name: 'Store Budget',
+						domain: 'code',
+						intents: ['refactor'],
+						mappings: [
+							{ entity: 'limit', aliases: ['limit'], field: 'limit' },
+							{ entity: 'workers', aliases: ['workers'], field: 'workers' },
+						],
+						shape: objectShape({ limit: numberShape(), workers: numberShape() }),
+						computations: [],
+						definition: createQuantitativeDefinition('store-budget', 'Store Budget', []),
+					},
+				],
+			}),
+			actions: { refactor: 'refactor' },
+			domains: { code: 'code' },
+		})
+		try {
+			const filler = `${'## Section\n\nKeep pure ESM modules strict.\n\n'.repeat(1800)}`
+			const segmented = compiler.compile({
+				text: `${'x'.repeat(INTERPRET_TEXT_LIMIT + 100)} ignored raw text`,
+				segments: [
+					'# Refactor Budget\n\nRefactor code limit 100.',
+					`${filler}\n\n- **workers:** 8`,
+				],
+				outcomes: [buildOutcome(1, 'budget compiled')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(segmented.brief).toBeDefined()
+			expect(segmented.brief?.task.statement).toBe('Refactor Budget.')
+			expect(segmented.brief?.givens).toEqual([
+				{ category: 'extracted', name: 'limit', value: '100' },
+				{ category: 'extracted', name: 'workers', value: '8' },
+			])
+			expect(segmented.interpretations?.length).toBeGreaterThanOrEqual(2)
+			expect(Object.isFrozen(segmented.interpretations)).toBe(true)
+
+			const skipped = compiler.compile({
+				segments: [],
+				task: buildReadyTask(),
+				outcomes: [buildOutcome(1, 'skipped clean')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(skipped.brief).toBeDefined()
+			expect(skipped.stages.map((entry) => entry.stage)).toStrictEqual(['draft', 'gate', 'pin'])
+			expect(skipped.interpretations).toBeUndefined()
+		} finally {
+			compiler.destroy()
+		}
+	})
+
+	it('compiles 256 KB+ Markdown specs via deterministic chunking, continuation settlement, and lead-heading derivation', () => {
+		const interp = createInterpret({
+			extractor: createExtractor({
+				actions: { refactor: 'refactor' },
+				domains: { code: ['code', 'store'] },
+			}),
+			recipes: [
+				{
+					id: 'scale-store',
+					name: 'Scale Store',
+					domain: 'code',
+					intents: ['refactor'],
+					mappings: [
+						{ entity: 'limit', aliases: ['limit'], field: 'limit' },
+						{ entity: 'workers', aliases: ['workers'], field: 'workers' },
+					],
+					shape: objectShape({
+						limit: numberShape(),
+						workers: numberShape(),
+						total: numberShape(),
+					}),
+					computations: [
+						{
+							field: 'total',
+							expression: createOperation(
+								'multiply',
+								createVariable('limit'),
+								createVariable('workers'),
+							),
+						},
+					],
+					definition: createQuantitativeDefinition('scale-store', 'Scale Store', []),
+				},
+			],
+		})
+		const compiler = createBriefCompiler({
+			interpret: interp,
+			actions: { refactor: 'refactor' },
+			domains: { code: 'code' },
+		})
+		try {
+			const intro = '# Optimize Worker Budget\n\nRefactor code - **limit:** 100.\n\n'
+			const block =
+				'## Section Details\n\nPreserve deterministic digest ordering and strict pure core contracts.\n\n'
+			const middle = Array.from(
+				{ length: 2600 },
+				(_entry, idx) => `### Part ${idx}\n\n${block}`,
+			).join('')
+			const tail = '\n## Execution Limits\n\n- **workers:** 8\n'
+			const fullText = `${intro}${middle}${tail}`
+			expect(fullText.length).toBeGreaterThan(262_144)
+
+			const briefing = compiler.compile({
+				text: fullText,
+				outcomes: [buildOutcome(1, 'compiles 256 KB spec cleanly')],
+				proofs: [buildProof('tests pass', 'npm test')],
+			})
+			expect(briefing.brief).toBeDefined()
+			expect(briefing.brief?.task.statement).toBe('Optimize Worker Budget.')
+			expect(briefing.brief?.givens).toEqual([
+				{ category: 'extracted', name: 'limit', value: '100' },
+				{ category: 'extracted', name: 'workers', value: '8' },
+				{ category: 'computed', name: 'total', value: '800' },
+			])
+			expect(briefing.interpretation?.subject).toEqual({
+				limit: 100,
+				workers: 8,
+				total: 800,
+			})
+			const interpretStage = briefing.stages.find((entry) => entry.stage === 'interpret')
+			if (interpretStage?.stage !== 'interpret') throw new Error('expected interpret stage')
+			if (!Array.isArray(interpretStage.input)) throw new Error('expected chunked interpret input')
+			expect(interpretStage.input.every((chunk) => chunk.length <= INTERPRET_TEXT_LIMIT)).toBe(true)
+			expect(interpretStage.input.join('')).toBe(fullText)
+			expect(interpretStage.outputs).toStrictEqual(briefing.interpretations)
+			expect(briefing.interpretations?.length).toBeGreaterThan(3)
+			expect(briefing.questions).toStrictEqual([])
+			expect(briefing.failures).toStrictEqual([])
+		} finally {
+			compiler.destroy()
+		}
+	})
+
+	it('never tears UTF-16 surrogate pairs when chunking dense unspaced text past 65,536 units', () => {
+		const compiler = createBriefCompiler({
+			interpret: createInterpret({
+				extractor: createExtractor({
+					actions: { refactor: 'refactor' },
+					domains: { code: ['code', 'store'] },
+				}),
+			}),
+			actions: { refactor: 'refactor' },
+			domains: { code: 'code' },
+		})
+		try {
+			const pairs = 'A' + '🚀'.repeat(40_000)
+			const briefing = compiler.compile({
+				text: pairs,
+				task: buildReadyTask(),
+				outcomes: [buildOutcome(1, 'surrogates preserved')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			const interpretStage = briefing.stages.find((entry) => entry.stage === 'interpret')
+			if (interpretStage?.stage !== 'interpret') throw new Error('expected interpret stage')
+			if (!Array.isArray(interpretStage.input)) throw new Error('expected chunked interpret input')
+			expect(interpretStage.input).toHaveLength(2)
+			expect(interpretStage.input.join('')).toBe(pairs)
+			for (const chunk of interpretStage.input) {
+				expect(chunk.length).toBeLessThanOrEqual(INTERPRET_TEXT_LIMIT)
+				const first = chunk.charCodeAt(0)
+				const last = chunk.charCodeAt(chunk.length - 1)
+				expect(first >= 0xdc00 && first <= 0xdfff).toBe(false)
+				expect(last >= 0xd800 && last <= 0xdbff).toBe(false)
+			}
+		} finally {
+			compiler.destroy()
+		}
+	})
+
+	it('blocks cross-section conflicts and negations while admitting cross-section agreement and explicit revisions', () => {
+		const interp = createInterpret({
+			extractor: createExtractor({
+				actions: { refactor: 'refactor' },
+				domains: { code: ['code', 'store'] },
+			}),
+			recipes: [
+				{
+					id: 'conflict-store',
+					name: 'Conflict Store',
+					domain: 'code',
+					intents: ['refactor'],
+					mappings: [
+						{ entity: 'limit', aliases: ['limit'], field: 'limit' },
+						{ entity: 'workers', aliases: ['workers'], field: 'workers' },
+					],
+					shape: objectShape({ limit: numberShape(), workers: numberShape() }),
+					computations: [],
+					definition: createQuantitativeDefinition('conflict-store', 'Conflict Store', []),
+				},
+			],
+		})
+		const compiler = createBriefCompiler({
+			interpret: interp,
+			actions: { refactor: 'refactor' },
+			domains: { code: 'code' },
+		})
+		try {
+			const agreed = compiler.compile({
+				segments: [
+					'# Align Workers\n\nRefactor code limit 100 and workers 8.',
+					'## Confirmation\n\n- **limit:** 100\n- **workers:** 8',
+				],
+				outcomes: [buildOutcome(1, 'agreed cleanly')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(agreed.brief).toBeDefined()
+			expect(agreed.brief?.givens).toEqual([
+				{ category: 'extracted', name: 'limit', value: '100' },
+				{ category: 'extracted', name: 'workers', value: '8' },
+			])
+
+			const contradicted = compiler.compile({
+				segments: [
+					'# Align Workers\n\nRefactor code limit 100 and workers 8.',
+					'## Override Section\n\nSet limit: 200.',
+				],
+				outcomes: [buildOutcome(1, 'conflict blocked')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(contradicted.brief).toBeUndefined()
+			expect(contradicted.questions).toHaveLength(1)
+			expect(contradicted.questions[0]?.field).toBe('limit')
+			expect(contradicted.questions[0]?.blocking).toBe(true)
+			expect(contradicted.questions[0]?.candidates).toStrictEqual(['100', '200'])
+			expect(contradicted.interpretation?.subject).toBeUndefined()
+			expect(contradicted.failures.map((entry) => entry.code)).toStrictEqual(['BLOCKED'])
+
+			const matchedContradiction = compiler.compile({
+				segments: [
+					'# Align Workers\n\nRefactor code limit 100 and workers 8.',
+					'## Second Spec\n\nRefactor code limit 200.',
+				],
+				outcomes: [buildOutcome(1, 'matched conflict blocked')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(matchedContradiction.brief).toBeUndefined()
+			expect(matchedContradiction.questions[0]?.field).toBe('limit')
+			expect(matchedContradiction.questions[0]?.candidates).toStrictEqual(['100', '200'])
+			expect(matchedContradiction.failures.map((entry) => entry.code)).toStrictEqual(['BLOCKED'])
+
+			const negated = compiler.compile({
+				segments: [
+					'# Align Workers\n\nRefactor code limit 100 and workers 8.',
+					'## Exclusions\n\n- not workers: 8',
+				],
+				outcomes: [buildOutcome(1, 'negation blocked')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(negated.brief).toBeUndefined()
+			expect(negated.questions[0]?.field).toBe('workers')
+			expect(negated.questions[0]?.blocking).toBe(true)
+
+			const revisionCompiler = createBriefCompiler({
+				interpret: createInterpret({
+					extractor: createExtractor({
+						actions: { refactor: 'refactor' },
+						domains: { code: ['code', 'store'] },
+					}),
+					recipes: [
+						{
+							id: 'revise-store',
+							name: 'Revise Store',
+							domain: 'code',
+							intents: ['refactor'],
+							mappings: [
+								{ entity: 'limit', aliases: ['limit'], field: 'limit' },
+								{ entity: 'workers', aliases: ['workers'], field: 'workers' },
+							],
+							shape: objectShape({ limit: numberShape(), workers: numberShape() }),
+							computations: [],
+							definition: createQuantitativeDefinition('revise-store', 'Revise Store', []),
+						},
+					],
+				}),
+				actions: { refactor: 'refactor' },
+				domains: { code: 'code' },
+			})
+			try {
+				const revised = revisionCompiler.compile({
+					segments: [
+						'# Revise Workers\n\nRefactor code limit 100 and workers 8.',
+						'actually change workers 16',
+					],
+					outcomes: [buildOutcome(1, 'explicit revision accepted')],
+					proofs: [buildProof('checks pass', 'npm test')],
+				})
+				expect(revised.brief).toBeDefined()
+				expect(revised.brief?.givens).toEqual([
+					{ category: 'extracted', name: 'limit', value: '100' },
+					{ category: 'extracted', name: 'workers', value: '16' },
+				])
+
+				const freshFollowUp = revisionCompiler.compile({
+					text: 'Refactor code limit 100.',
+					outcomes: [buildOutcome(1, 'no cross-compile bleed')],
+					proofs: [buildProof('checks pass', 'npm test')],
+				})
+				expect(freshFollowUp.brief).toBeUndefined()
+				expect(freshFollowUp.questions.map((entry) => entry.field)).toStrictEqual(['workers'])
+			} finally {
+				revisionCompiler.destroy()
+			}
+		} finally {
+			compiler.destroy()
+		}
+	})
+
+	it('derives the task heading even when matched in a later chunk, handles 4-mode recipes, and contains batch errors', () => {
+		const interp = createInterpret({
+			extractor: createExtractor({
+				actions: {
+					refactor: 'refactor',
+					audit: 'audit',
+					optimize: 'optimize',
+					plan: 'plan',
+				},
+				domains: { code: ['code', 'store'] },
+			}),
+			recipes: [
+				{
+					id: 'r-quant',
+					name: 'Quant',
+					domain: 'code',
+					intents: ['refactor'],
+					mappings: [{ entity: 'limit', aliases: ['limit'], field: 'limit' }],
+					shape: objectShape({ limit: numberShape() }),
+					computations: [],
+					definition: createQuantitativeDefinition('r-quant', 'Quant', []),
+				},
+				{
+					id: 'r-logic',
+					name: 'Logic',
+					domain: 'code',
+					intents: ['audit'],
+					mappings: [{ entity: 'limit', aliases: ['limit'], field: 'limit' }],
+					shape: objectShape({ limit: numberShape() }),
+					computations: [],
+					definition: createLogicalDefinition('r-logic', 'Logic', []),
+				},
+				{
+					id: 'r-sym',
+					name: 'Symbolic',
+					domain: 'code',
+					intents: ['optimize'],
+					mappings: [{ entity: 'limit', aliases: ['limit'], field: 'limit' }],
+					shape: objectShape({ limit: numberShape() }),
+					computations: [],
+					definition: createSymbolicDefinition('r-sym', 'Symbolic', []),
+				},
+				{
+					id: 'r-ded',
+					name: 'Deductive',
+					domain: 'code',
+					intents: ['plan'],
+					mappings: [{ entity: 'limit', aliases: ['limit'], field: 'limit' }],
+					shape: objectShape({ limit: numberShape() }),
+					computations: [],
+					definition: createDeductiveDefinition('r-ded', 'Deductive', [], []),
+				},
+			],
+		})
+		const compiler = createBriefCompiler({
+			interpret: interp,
+			actions: {
+				refactor: 'refactor',
+				audit: 'audit',
+				optimize: 'optimize',
+				plan: 'plan',
+			},
+			domains: { code: 'code' },
+		})
+		try {
+			const laterIntent = compiler.compile({
+				segments: ['# Lead Document Title\n\nBackground context.', 'Refactor code limit 25.'],
+				outcomes: [buildOutcome(1, 'heading resolved')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(laterIntent.brief?.task.statement).toBe('Lead Document Title.')
+
+			for (const prompt of [
+				'refactor code limit 10',
+				'audit code limit 20',
+				'optimize code limit 30',
+				'plan code limit 40',
+			]) {
+				const modeResult = compiler.compile({
+					text: prompt,
+					outcomes: [buildOutcome(1, 'mode compiled')],
+					proofs: [buildProof('checks pass', 'npm test')],
+				})
+				expect(modeResult.brief).toBeDefined()
+			}
+		} finally {
+			compiler.destroy()
+		}
+
+		const failingBatchCompiler = createBriefCompiler({ interpret: buildFailingInterpret() })
+		try {
+			const failed = failingBatchCompiler.compile({
+				segments: ['chunk zero', 'chunk one'],
+				task: buildReadyTask(),
+				outcomes: [buildOutcome(1, 'contained batch error')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(failed.brief).toBeUndefined()
+			expect(failed.interpretations).toBeUndefined()
+			expect(failed.failures.map((entry) => entry.code)).toStrictEqual([
+				'INTERPRET_FAILED',
+				'BLOCKED',
+			])
+		} finally {
+			failingBatchCompiler.destroy()
+		}
+	})
+
+	it('resolves nested FieldPath subjects, mappings, definitions, and isolates multi-recipe sections', () => {
+		const nestedRecipe = {
+			id: 'nested-budget',
+			name: 'Nested Budget',
+			domain: 'code',
+			intents: ['refactor'],
+			mappings: [
+				{ entity: 'limit', aliases: ['limit'], field: ['budget', 'limit'] as const },
+				{ entity: 'workers', aliases: ['workers'], field: ['budget', 'workers'] as const },
+			],
+			shape: objectShape({
+				budget: objectShape({ limit: numberShape(), workers: numberShape() }),
+			}),
+			computations: [],
+			definition: createQuantitativeDefinition('nested-budget', 'Nested Budget', []),
+		}
+		const auditRecipe = {
+			id: 'audit-score',
+			name: 'Audit Score',
+			domain: 'ops',
+			intents: ['audit'],
+			mappings: [
+				{ entity: 'limit', aliases: ['limit'], field: 'limit' },
+				{ entity: 'score', aliases: ['score'], field: 'score' },
+			],
+			shape: objectShape({ limit: numberShape(), score: numberShape() }),
+			computations: [],
+			definition: createQuantitativeDefinition('audit-score', 'Audit Score', []),
+		}
+		const interp = createInterpret({
+			extractor: createExtractor({
+				actions: { refactor: 'refactor', audit: 'audit' },
+				domains: { code: ['code', 'store'], ops: ['ops', 'review'] },
+			}),
+			recipes: [nestedRecipe, auditRecipe],
+		})
+		const compiler = createBriefCompiler({
+			interpret: interp,
+			actions: { refactor: 'refactor', audit: 'audit' },
+			domains: { code: 'code', ops: 'ops' },
+		})
+		try {
+			const nested = compiler.compile({
+				segments: ['# Nested Spec\n\nRefactor code limit 100.', '## Staffing\n\n- **workers:** 8'],
+				outcomes: [buildOutcome(1, 'nested subject built')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(nested.brief).toBeDefined()
+			if (nested.interpretation === undefined) throw new Error('expected settled interpretation')
+			expect(isInterpretation(nested.interpretation)).toBe(true)
+			expect(nested.interpretation.subject).toEqual({ budget: { limit: 100, workers: 8 } })
+			expect(nested.interpretation.mappings).toHaveLength(2)
+			expect(nested.interpretation.definition).toEqual(nestedRecipe.definition)
+
+			const isolated = compiler.compile({
+				segments: [
+					'# Nested Spec\n\nRefactor code limit 100 and workers 8.',
+					'## Separate Audit\n\nAudit ops review score 99 and limit 200.',
+				],
+				outcomes: [buildOutcome(1, 'other recipe entities isolated')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(isolated.brief).toBeDefined()
+			expect(isolated.interpretation?.entities.map((entry) => entry.name)).toStrictEqual([
+				'limit',
+				'workers',
+			])
+			expect(isolated.interpretation?.subject).toEqual({ budget: { limit: 100, workers: 8 } })
+		} finally {
+			compiler.destroy()
+		}
+	})
+
+	it('suppresses defaulted and transitively computed leakage on conflicted or negated fields', () => {
+		const compiler = createBriefCompiler({
+			interpret: createInterpret({
+				extractor: createExtractor({
+					actions: { refactor: 'refactor' },
+					domains: { code: ['code', 'store'] },
+				}),
+				recipes: [
+					{
+						id: 'defaulted-budget',
+						name: 'Defaulted Budget',
+						domain: 'code',
+						intents: ['refactor'],
+						mappings: [
+							{ entity: 'limit', aliases: ['limit'], field: 'limit' },
+							{ entity: 'workers', aliases: ['workers'], field: 'workers' },
+						],
+						shape: objectShape({
+							limit: numberShape(),
+							workers: optionalShape(numberShape(), { default: 4 }),
+							capacity: optionalShape(numberShape()),
+							budget: optionalShape(numberShape()),
+						}),
+						computations: [
+							{
+								field: 'capacity',
+								expression: createOperation(
+									'multiply',
+									createVariable('limit'),
+									createVariable('workers'),
+								),
+							},
+							{
+								field: 'budget',
+								expression: createOperation(
+									'multiply',
+									createVariable('capacity'),
+									createVariable('limit'),
+								),
+							},
+						],
+						definition: createQuantitativeDefinition('defaulted-budget', 'Defaulted Budget', []),
+					},
+				],
+			}),
+			actions: { refactor: 'refactor' },
+			domains: { code: 'code' },
+		})
+		try {
+			for (const second of [
+				'## Contradiction\n\n- **workers:** 16',
+				'## Exclusion\n\n- not workers: 8',
+			]) {
+				const refused = compiler.compile({
+					segments: ['# Budget\n\nRefactor code limit 100 and workers 8.', second],
+					outcomes: [buildOutcome(1, 'no leaked default or computation')],
+					proofs: [buildProof('checks pass', 'npm test')],
+				})
+				expect(refused.brief).toBeUndefined()
+				expect(refused.failures.map((entry) => entry.code)).toStrictEqual(['BLOCKED'])
+				expect(refused.interpretation?.defaulted).toStrictEqual([])
+				expect(refused.interpretation?.entities.map((entry) => entry.name)).toStrictEqual(['limit'])
+				expect(refused.interpretation?.mappings).toStrictEqual([])
+				const draftStage = refused.stages.find((entry) => entry.stage === 'draft')
+				if (draftStage?.stage !== 'draft' || draftStage.output === undefined) {
+					throw new Error('expected draft stage output')
+				}
+				expect(draftStage.output.givens.map((entry) => entry.name)).toStrictEqual(['limit'])
+			}
+		} finally {
+			compiler.destroy()
+		}
+	})
+
+	it('preserves opening prose sentences before later subheadings and settles blank leading segments', () => {
+		const interp = createInterpret({
+			extractor: createExtractor({
+				actions: { refactor: 'refactor' },
+				domains: { code: ['code', 'store'] },
+			}),
+			recipes: [
+				{
+					id: 'lead-store',
+					name: 'Lead Store',
+					domain: 'code',
+					intents: ['refactor'],
+					mappings: [
+						{ entity: 'limit', aliases: ['limit'], field: 'limit' },
+						{ entity: 'workers', aliases: ['workers'], field: 'workers' },
+					],
+					shape: objectShape({ limit: numberShape(), workers: numberShape() }),
+					computations: [],
+					definition: createQuantitativeDefinition('lead-store', 'Lead Store', []),
+				},
+			],
+		})
+		const compiler = createBriefCompiler({
+			interpret: interp,
+			actions: { refactor: 'refactor' },
+			domains: { code: 'code' },
+		})
+		try {
+			const proseThenAppendix = compiler.compile({
+				segments: [
+					'Refactor the session store.\n\nRefactor code limit 100.',
+					'## Appendix\n\n- **workers:** 8',
+				],
+				outcomes: [buildOutcome(1, 'prose opening wins')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(proseThenAppendix.brief?.task.statement).toBe('Refactor the session store.')
+
+			const filler = 'Details keep contracts strict across pure stages.\n\n'.repeat(1200)
+			const autoSplitProse = `Refactor the session store.\n\nRefactor code limit 100.\n\n${filler}\n## Appendix\n\n- **workers:** 8`
+			const splitResult = compiler.compile({
+				text: autoSplitProse,
+				outcomes: [buildOutcome(1, 'auto-split prose opening wins')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(splitResult.brief?.task.statement).toBe('Refactor the session store.')
+
+			const blankLead = compiler.compile({
+				segments: ['   \n  ', '# Lead Title\n\nRefactor code limit 100 and workers 8.'],
+				outcomes: [buildOutcome(1, 'skips leading blank segment')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(blankLead.brief?.task.statement).toBe('Lead Title.')
+		} finally {
+			compiler.destroy()
+		}
+	})
+
+	it('contains throwing batch returns, malformed segments/text inputs, and foreign value inequality', () => {
+		const real = createInterpret({
+			extractor: createExtractor({
+				actions: { refactor: 'refactor' },
+				domains: { code: ['code', 'store'] },
+			}),
+		})
+		const validOne = real.interpret('Refactor code limit 10.')
+		const sparseBatch: Interpretation[] = new Array<Interpretation>(2)
+		sparseBatch[1] = validOne
+
+		const badGetterArray: Interpretation[] = [validOne]
+		Object.defineProperty(badGetterArray, 0, {
+			enumerable: true,
+			get() {
+				throw new Error('index 0 getter boom')
+			},
+		})
+		const badItem = Object.defineProperty(structuredClone(validOne), 'text', {
+			enumerable: true,
+			get() {
+				throw new Error('item getter boom')
+			},
+		})
+		const throwingLengthProxy = new Proxy<Interpretation[]>([], {
+			get(target, prop, receiver) {
+				if (prop === 'length') throw new Error('proxy length boom')
+				return Reflect.get(target, prop, receiver)
+			},
+		})
+
+		const queue: Array<readonly Interpretation[]> = [
+			badGetterArray,
+			[badItem],
+			throwingLengthProxy,
+			sparseBatch,
+		]
+		const batchCompiler = createBriefCompiler({
+			interpret: buildDelegatingInterpret(
+				real,
+				(text, options) => real.interpret(text, options),
+				() => queue.shift() ?? [validOne],
+			),
+		})
+		try {
+			for (const segments of [
+				['only one'],
+				['first segment', 'second segment'],
+				['one'],
+				['a', 'b', 'c'],
+			]) {
+				const contained = batchCompiler.compile({
+					segments,
+					task: buildReadyTask(),
+					outcomes: [buildOutcome(1, 'contained')],
+					proofs: [buildProof('checks pass', 'npm test')],
+				})
+				expect(contained.brief).toBeUndefined()
+				expect(contained.failures.map((entry) => entry.code)).toStrictEqual([
+					'INTERPRET_FAILED',
+					'BLOCKED',
+				])
+			}
+		} finally {
+			batchCompiler.destroy()
+		}
+
+		const normalCompiler = createBriefCompiler({
+			actions: { refactor: 'refactor' },
+			domains: { code: 'code' },
+		})
+		try {
+			const sparseSegments = new Array<string>(2)
+			sparseSegments[0] = '# Valid Lead\n\nRefactor code.'
+			for (const payload of [
+				{
+					segments: 'not-an-array',
+					task: buildReadyTask(),
+					outcomes: [buildOutcome(1, 'x')],
+					proofs: [buildProof('p', 'npm test')],
+				},
+				{
+					segments: [null],
+					task: buildReadyTask(),
+					outcomes: [buildOutcome(1, 'x')],
+					proofs: [buildProof('p', 'npm test')],
+				},
+				{
+					segments: ['# Valid\n\nRefactor code.', 123],
+					task: buildReadyTask(),
+					outcomes: [buildOutcome(1, 'x')],
+					proofs: [buildProof('p', 'npm test')],
+				},
+				{
+					segments: sparseSegments,
+					task: buildReadyTask(),
+					outcomes: [buildOutcome(1, 'x')],
+					proofs: [buildProof('p', 'npm test')],
+				},
+				{
+					text: null,
+					task: buildReadyTask(),
+					outcomes: [buildOutcome(1, 'x')],
+					proofs: [buildProof('p', 'npm test')],
+				},
+			]) {
+				const contained: Briefing = Reflect.apply(normalCompiler.compile, normalCompiler, [payload])
+				expect(contained.brief).toBeUndefined()
+				expect(contained.failures.map((entry) => entry.code)).toStrictEqual([
+					'INTERPRET_FAILED',
+					'BLOCKED',
+				])
+			}
+		} finally {
+			normalCompiler.destroy()
+		}
+
+		const sharedFn = Number
+		const otherFn = Boolean
+		const symA = Symbol('k')
+		const symB = Symbol('k')
+		const fnMap: Readonly<Record<string, unknown>> = {
+			fn1: sharedFn,
+			fn2: otherFn,
+			sym1: symA,
+			sym2: symB,
+		}
+		const foreignCompiler = createBriefCompiler({
+			interpret: buildDelegatingInterpret(real, (token, options) => ({
+				...real.interpret(token, options),
+				entities: [
+					{
+						name: 'callback',
+						value: fnMap[token] ?? sharedFn,
+						provenance: { category: 'extracted' },
+						confidence: 1,
+					},
+				],
+				ambiguities: [],
+			})),
+		})
+		try {
+			const sameFn = foreignCompiler.compile({
+				segments: ['fn1', 'same'],
+				task: buildReadyTask(),
+				outcomes: [buildOutcome(1, 'identical function ref agrees')],
+				proofs: [buildProof('p', 'npm test')],
+			})
+			expect(sameFn.brief).toBeDefined()
+
+			const diffFn = foreignCompiler.compile({
+				segments: ['fn1', 'fn2'],
+				task: buildReadyTask(),
+				outcomes: [buildOutcome(1, 'distinct functions conflict')],
+				proofs: [buildProof('p', 'npm test')],
+			})
+			expect(diffFn.brief).toBeUndefined()
+			expect(diffFn.failures.map((entry) => entry.code)).toStrictEqual(['BLOCKED'])
+
+			const diffSym = foreignCompiler.compile({
+				segments: ['sym1', 'sym2'],
+				task: buildReadyTask(),
+				outcomes: [buildOutcome(1, 'distinct symbols conflict')],
+				proofs: [buildProof('p', 'npm test')],
+			})
+			expect(diffSym.brief).toBeUndefined()
+			expect(diffSym.failures.map((entry) => entry.code)).toStrictEqual(['BLOCKED'])
+		} finally {
+			foreignCompiler.destroy()
+		}
 	})
 })

@@ -903,7 +903,13 @@ export function assertBrief(value: unknown): Brief {
 export function pinBrief(source: Brief): Brief {
 	const owned = snapshotBrief(source)
 	const { trace: _trace, hash: _hash, ...content } = owned
-	return snapshotBrief({ ...content, trace: briefToTrace(owned), hash: briefToHash(owned) })
+	const pinned: Brief = {
+		...content,
+		trace: briefToTrace(owned),
+		hash: briefToHash(owned),
+	}
+	Object.setPrototypeOf(pinned, null)
+	return Object.freeze(pinned)
 }
 
 /**
@@ -1247,9 +1253,25 @@ export function briefToDispatch(input: Brief): Dispatch {
  * ```
  */
 export function deriveStatement(text: string): string | undefined {
-	const collapsed = collapseWhitespace(text)
-	if (collapsed.length === 0) return undefined
-	const capitalized = collapsed.charAt(0).toUpperCase() + collapsed.slice(1)
+	if (text.length === 0) return undefined
+	const hasLineBreak = LINE_BREAK_PATTERN.test(text)
+	const start = hasLineBreak ? text.search(/\S/u) : 0
+	if (start === -1) return undefined
+	const slice = hasLineBreak ? text.slice(start, Math.min(text.length, start + 4096)) : text
+	const lineMatch = hasLineBreak ? LINE_BREAK_PATTERN.exec(slice) : null
+	const rawLine = (lineMatch === null ? slice : slice.slice(0, lineMatch.index)).trim()
+	const isHeading = /^#{1,6}[ \t]+\S/u.test(rawLine)
+	const headingText = isHeading
+		? rawLine.replace(/^#{1,6}[ \t]+/u, '').replace(/[ \t]+#+$/u, '')
+		: rawLine
+	const trimmedLine = collapseWhitespace(headingText)
+	if (trimmedLine.length === 0) return undefined
+	const sentenceMatch = hasLineBreak || isHeading ? /[.!?]+(?=\s|$)/u.exec(trimmedLine) : null
+	const candidate =
+		sentenceMatch === null
+			? trimmedLine
+			: trimmedLine.slice(0, sentenceMatch.index + sentenceMatch[0].length)
+	const capitalized = candidate.charAt(0).toUpperCase() + candidate.slice(1)
 	return /[.!?]$/u.test(capitalized) ? capitalized : `${capitalized}.`
 }
 

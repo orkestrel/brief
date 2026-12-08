@@ -1136,6 +1136,18 @@ describe('derivations', () => {
 		// is never handed back as a stand-in for one.
 		expect(deriveStatement('   ')).toBeUndefined()
 		expect(deriveStatement('')).toBeUndefined()
+		expect(deriveStatement('# Refactor Store API\n\nSecond sentence. Third sentence.')).toBe(
+			'Refactor Store API.',
+		)
+		expect(deriveStatement('\n\n###   migrate the stores ###\n\nMore details follow.')).toBe(
+			'Migrate the stores.',
+		)
+		expect(deriveStatement('# Migrate v1.2 stores. Check telemetry.\n\nBody text.')).toBe(
+			'Migrate v1.2 stores.',
+		)
+		expect(
+			deriveStatement('Refactor the session store. Add retries.\n\n## Details\nKeep strict.'),
+		).toBe('Refactor the session store.')
 	})
 
 	it('derives a task only through the caller vocabularies', () => {
@@ -1310,5 +1322,16 @@ describe('freezeDeep', () => {
 		const owned = freezeDeep(cyclic)
 		expect(Object.isFrozen(owned)).toBe(true)
 		expect(owned['self']).toBe(owned)
+	})
+})
+
+describe('pinBrief single-clone invariance', () => {
+	it('produces a deeply frozen null-prototype brief with valid trace and hash in one snapshot pass', () => {
+		const pinned = pinBrief(buildReadyBrief())
+		expect(Object.getPrototypeOf(pinned)).toBeNull()
+		expect(Object.isFrozen(pinned)).toBe(true)
+		expect(Object.isFrozen(pinned.outcomes)).toBe(true)
+		expect(isBrief(pinned)).toBe(true)
+		expect(pinBrief(pinned)).toStrictEqual(pinned)
 	})
 })

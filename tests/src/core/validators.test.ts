@@ -124,6 +124,7 @@ const OPTIONAL_MEMBERS = [
 	{ name: 'isBrief', guard: isBrief, key: 'trace', valid: buildReadyBrief() },
 	{ name: 'isBrief', guard: isBrief, key: 'hash', valid: buildReadyBrief() },
 	{ name: 'isBriefInput', guard: isBriefInput, key: 'text', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'segments', valid: {} },
 	{ name: 'isBriefInput', guard: isBriefInput, key: 'interpretation', valid: {} },
 	{ name: 'isBriefInput', guard: isBriefInput, key: 'task', valid: {} },
 	{ name: 'isBriefInput', guard: isBriefInput, key: 'authority', valid: {} },
@@ -210,6 +211,7 @@ describe('optional record members', () => {
 			'isBrief.trace',
 			'isBrief.hash',
 			'isBriefInput.text',
+			'isBriefInput.segments',
 			'isBriefInput.interpretation',
 			'isBriefInput.task',
 			'isBriefInput.authority',
@@ -346,5 +348,22 @@ describe('isBriefInput', () => {
 		for (const value of buildAdversarialValues()) {
 			expect(typeof isBriefInput(value)).toBe('boolean')
 		}
+	})
+
+	it('validates BriefInput.segments cleanly on valid, empty, malformed, sparse, and throwing values', () => {
+		expect(isBriefInput({ segments: ['section 1', 'section 2'] })).toBe(true)
+		expect(isBriefInput({ segments: [] })).toBe(true)
+		expect(isBriefInput({ segments: ['ok', 123] })).toBe(false)
+		const sparse = new Array<string>(2)
+		sparse[0] = 'only-first'
+		expect(isBriefInput({ segments: sparse })).toBe(false)
+		expect(isBriefInput({ segments: undefined })).toBe(false)
+		const throwingSegments = Object.defineProperty({}, 'segments', {
+			enumerable: true,
+			get() {
+				throw new Error('throwing segments getter')
+			},
+		})
+		expect(isBriefInput(throwingSegments)).toBe(false)
 	})
 })
