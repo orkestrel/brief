@@ -855,7 +855,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		expect(carried.questions).toEqual([
 			{
 				field: 'count',
-				question: 'What is your count?',
+				question: 'What is the value for count?',
 				blocking: true,
 				fault: { reason: 'missing', path: ['count'], expected: 'number' },
 			},
