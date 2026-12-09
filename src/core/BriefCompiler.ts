@@ -9,6 +9,7 @@ import type {
 	InterpretInterface,
 	NumberRefusal,
 	Recipe,
+	StageFailure,
 } from '@orkestrel/interpret'
 import type { LogicalDefinition, LogicalResult, ReasonInterface } from '@orkestrel/reason'
 import type {
@@ -222,13 +223,14 @@ export class BriefCompiler implements BriefCompilerInterface {
 		const read = this.#read(owned, input, stages, failures)
 		const interpretation = read.primary
 		const interpretations = read.outputs
+		this.#recordDegradedFailures(interpretation, interpretations, failures)
 
 		const drafted = attempt(() =>
 			this.#draft(
 				owned,
 				interpretation,
 				interpretations,
-				this.#unresolved(interpretation, failures),
+				this.#unresolved(interpretation, interpretations, failures),
 			),
 		)
 		if (!drafted.success) {
@@ -1037,10 +1039,12 @@ export class BriefCompiler implements BriefCompilerInterface {
 	// carries its own ambiguities, so nothing was lost.
 	#unresolved(
 		interpretation: Interpretation | undefined,
+		interpretations: readonly Interpretation[] | undefined,
 		failures: readonly BriefStageFailure[],
 	): readonly Gap[] {
-		if (interpretation !== undefined) return []
-		if (!failures.some((entry) => entry.stage === 'interpret')) return []
+		const degraded = BriefCompiler.#stageCrashes(interpretation, interpretations).length > 0
+		if (interpretation !== undefined && !degraded) return []
+		if (!degraded && !failures.some((entry) => entry.stage === 'interpret')) return []
 		return [
 			buildGap(
 				'gaps',
@@ -1050,6 +1054,36 @@ export class BriefCompiler implements BriefCompilerInterface {
 				},
 			),
 		]
+	}
+
+	#recordDegradedFailures(
+		primary: Interpretation | undefined,
+		outputs: readonly Interpretation[] | undefined,
+		failures: BriefStageFailure[],
+	): void {
+		for (const entry of BriefCompiler.#stageCrashes(primary, outputs)) {
+			failures.push(
+				Object.freeze({
+					stage: 'interpret',
+					code: 'INTERPRET_FAILED',
+					message: `${entry.stage} (${entry.code}): ${entry.message}`,
+				}),
+			)
+		}
+	}
+
+	static #stageCrashes(
+		primary: Interpretation | undefined,
+		outputs: readonly Interpretation[] | undefined,
+	): readonly StageFailure[] {
+		const source = outputs ?? (primary === undefined ? [] : [primary])
+		const crashes: StageFailure[] = []
+		for (const output of source) {
+			for (const entry of output.failures) {
+				if (entry.code !== 'NO_RECIPE' && entry.code !== 'LOW_CONFIDENCE') crashes.push(entry)
+			}
+		}
+		return crashes
 	}
 
 	// The draft stage. Derived sections come first and caller sections merge OVER them,

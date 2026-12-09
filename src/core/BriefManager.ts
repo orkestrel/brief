@@ -138,6 +138,7 @@ export class BriefManager implements BriefManagerInterface {
 	}
 
 	get count(): number {
+		this.#refuseDestroyed()
 		return this.#records.size
 	}
 

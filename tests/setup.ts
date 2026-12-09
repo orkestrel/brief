@@ -916,6 +916,7 @@ export function collectDestroyedCalls(
 	registry: BriefManagerInterface,
 ): ReadonlyArray<() => unknown> {
 	return [
+		() => registry.count,
 		() => registry.has('x'),
 		() => registry.brief('x'),
 		() => registry.briefs(),
@@ -1225,12 +1226,12 @@ export function executeManagerEvent(
 		return outcome.value ? 'removed' : 'unchanged'
 	}
 	if (event === 'removeAll') {
-		const before = manager.count
+		const before = attempt(() => manager.count)
 		const failure = captureError(() => {
 			manager.remove()
 		})
-		if (failure !== undefined) return 'refused'
-		return before > 0 ? 'removed' : 'unchanged'
+		if (!before.success || failure !== undefined) return 'refused'
+		return before.value > 0 ? 'removed' : 'unchanged'
 	}
 	if (event === 'read') {
 		const failure = captureError(() => {

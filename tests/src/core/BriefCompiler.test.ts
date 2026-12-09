@@ -1959,3 +1959,93 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 		}
 	})
 })
+
+describe('BriefCompiler degraded Interpretation fail-closed P0 guards', () => {
+	it('fails closed on single text, batch segments, and supplied interpretations carrying failures', () => {
+		const singleCrash = createInterpret({
+			extractor: {
+				extract: () => {
+					throw new Error('extractor crashed')
+				},
+			},
+		})
+		const singleCompiler = createBriefCompiler({ interpret: singleCrash })
+		try {
+			const degradedSingle = singleCrash.interpret('migrate the stores')
+			expect(degradedSingle.failures.length).toBeGreaterThan(0)
+
+			const singleBriefing = singleCompiler.compile({
+				text: 'migrate the stores',
+				task: buildReadyTask(),
+				outcomes: [buildOutcome(1, 'degraded single fails closed')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(singleBriefing.brief).toBeUndefined()
+			expect(singleBriefing.failures.map((entry) => entry.code)).toStrictEqual([
+				'INTERPRET_FAILED',
+				'BLOCKED',
+			])
+			expect(singleBriefing.questions.map((entry) => entry.field)).toStrictEqual(['gaps'])
+			expect(singleBriefing.questions[0]?.blocking).toBe(true)
+
+			const suppliedCrashBriefing = singleCompiler.compile({
+				interpretation: degradedSingle,
+				task: buildReadyTask(),
+				outcomes: [buildOutcome(1, 'supplied degraded fails closed')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(suppliedCrashBriefing.brief).toBeUndefined()
+			expect(suppliedCrashBriefing.failures.map((entry) => entry.code)).toStrictEqual([
+				'INTERPRET_FAILED',
+				'BLOCKED',
+			])
+			expect(suppliedCrashBriefing.questions.map((entry) => entry.field)).toStrictEqual(['gaps'])
+		} finally {
+			singleCompiler.destroy()
+			singleCrash.destroy()
+		}
+
+		const partialBatchInterpret = createInterpret({
+			extractor: {
+				extract: (inputText) => {
+					if (inputText.includes('crashes')) throw new Error('chunk 1 extractor boom')
+					return { intent: { action: 'refactor', domain: 'code', confidence: 1 }, numbers: [] }
+				},
+			},
+			recipes: [
+				{
+					id: 'batch-recipe',
+					name: 'Batch Recipe',
+					domain: 'code',
+					intents: ['refactor'],
+					mappings: [{ entity: 'limit', aliases: ['limit'], field: 'limit' }],
+					shape: objectShape({ limit: optionalShape(numberShape()) }),
+					computations: [],
+					definition: createQuantitativeDefinition('batch-recipe', 'Batch Recipe', []),
+				},
+			],
+		})
+		const batchCompiler = createBriefCompiler({
+			interpret: partialBatchInterpret,
+			actions: { refactor: 'refactor' },
+			domains: { code: 'code' },
+		})
+		try {
+			const batchBriefing = batchCompiler.compile({
+				segments: ['Refactor code cleanly.', 'Second segment crashes extractor.'],
+				task: buildReadyTask(),
+				outcomes: [buildOutcome(1, 'partial batch crash fails closed')],
+				proofs: [buildProof('checks pass', 'npm test')],
+			})
+			expect(batchBriefing.brief).toBeUndefined()
+			expect(batchBriefing.failures.map((entry) => entry.code)).toStrictEqual([
+				'INTERPRET_FAILED',
+				'BLOCKED',
+			])
+			expect(batchBriefing.questions.map((entry) => entry.field)).toStrictEqual(['gaps'])
+		} finally {
+			batchCompiler.destroy()
+			partialBatchInterpret.destroy()
+		}
+	})
+})

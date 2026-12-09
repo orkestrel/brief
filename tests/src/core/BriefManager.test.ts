@@ -359,10 +359,9 @@ describe('BriefManager observation', () => {
 })
 
 describe('BriefManager teardown', () => {
-	it('refuses every method except the getters and destroy', () => {
+	it('refuses count and every method except emitter and destroy', () => {
 		const registry = createBriefManager()
 		registry.destroy()
-		expect(registry.count).toBe(0)
 		expect(registry.emitter.destroyed).toBe(true)
 		for (const call of collectDestroyedCalls(registry)) {
 			expect(call).toThrow('BriefManager has been destroyed')
