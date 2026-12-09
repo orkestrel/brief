@@ -7,7 +7,9 @@ import {
 	buildOutcome,
 	buildProof,
 	createBriefManager,
+	extendBrief,
 	isBriefError,
+	isBriefManagerSnapshot,
 	parseBrief,
 	pinBrief,
 } from '@src/core'
@@ -412,5 +414,294 @@ describe('BriefManager teardown', () => {
 		)
 		expect(isBriefError(badOn)).toBe(true)
 		expect(readBriefCode(badOn)).toBe('INVALID')
+	})
+
+	it('indexes records by hash for O(1) locate across collisions, updates, and removals', () => {
+		const first = buildCollisionBrief('Plan release 42vu.')
+		const second = buildCollisionBrief('Plan release fuea.')
+		const hash = briefToHash(first)
+		expect(hash).toBe(briefToHash(second))
+
+		const registry = createBriefManager()
+		const rec1 = registry.add(first, { id: 'coll-1' })
+		const rec2 = registry.add(second, { id: 'coll-2' })
+		expect(registry.locate(hash).map((entry) => entry.id)).toEqual(['coll-1', 'coll-2'])
+		expect(registry.locate('00000000')).toEqual([])
+
+		const updated = buildReadyBrief({ rules: ['Updated rule.'] })
+		const nextRec = registry.add(updated, { id: 'coll-1' })
+		expect(registry.locate(hash).map((entry) => entry.id)).toEqual(['coll-2'])
+		expect(registry.locate(nextRec.hash).map((entry) => entry.id)).toEqual(['coll-1'])
+
+		expect(registry.remove('coll-2')).toBe(true)
+		expect(registry.locate(hash)).toEqual([])
+		registry.remove()
+		expect(registry.locate(nextRec.hash)).toEqual([])
+		expect(rec1.id).toBe('coll-1')
+		expect(rec2.id).toBe('coll-2')
+		registry.destroy()
+	})
+
+	it('captures snapshots, restores silently with versions and hash index, and rejects tampered records', () => {
+		const events = createRecorder<readonly [string]>()
+		const original = createBriefManager()
+		const v1 = original.add(buildReadyBrief(), { id: 'shared' })
+		const v2 = original.add(buildReadyBrief({ rules: ['Second version.'] }), { id: 'shared' })
+		expect(v2.version).toBe(2)
+		const captured = original.snapshot()
+		original.destroy()
+
+		const parsed = JSON.parse(JSON.stringify(captured))
+		const restored = createBriefManager({
+			snapshot: parsed,
+			briefs: [buildReadyBrief({ rules: ['Seeded addition.'] })],
+			on: { add: events.handler },
+		})
+		expect(events.count).toBe(1)
+		expect(restored.count).toBe(2)
+		expect(restored.brief('shared')?.version).toBe(2)
+		expect(restored.locate(v2.hash).map((entry) => entry.id)).toEqual(['shared'])
+		expect(restored.locate(v1.hash)).toEqual([])
+
+		const firstRecord = requireValue(captured.records[0], 'captured record')
+		const tamperedRecordHash = captureError(() =>
+			createBriefManager({
+				snapshot: {
+					records: [{ ...firstRecord, hash: 'deadbeef' }],
+				},
+			}),
+		)
+		expect(isBriefError(tamperedRecordHash)).toBe(true)
+		expect(readBriefCode(tamperedRecordHash)).toBe('INVALID')
+
+		const badBriefHash = captureError(() =>
+			createBriefManager({
+				snapshot: {
+					records: [
+						{
+							id: 'bad',
+							brief: { ...buildReadyBrief(), hash: 'deadbeef' },
+							version: 1,
+							hash: briefToHash(buildReadyBrief()),
+						},
+					],
+				},
+			}),
+		)
+		expect(isBriefError(badBriefHash)).toBe(true)
+		expect(readBriefCode(badBriefHash)).toBe('INVALID')
+		restored.destroy()
+	})
+
+	it('hardens snapshot restoration against getter TOCTOU, proxies, safe-integer overflow, and re-seed order', () => {
+		const b1 = buildReadyBrief({ rules: ['First snapshot rule.'] })
+		const b2 = buildReadyBrief({ rules: ['Second snapshot rule.'] })
+		const h1 = briefToHash(b1)
+		const h2 = briefToHash(b2)
+
+		const state = { reads: 0 }
+		const twoFaceEntry = Object.defineProperty({ id: 'shared', brief: b1, hash: h1 }, 'version', {
+			enumerable: true,
+			get() {
+				state.reads += 1
+				return state.reads === 1 ? 1 : -99
+			},
+		})
+		const hookSeen: string[] = []
+		const twoFaceError = captureError(() =>
+			Reflect.apply(createBriefManager, undefined, [
+				{
+					snapshot: { records: [twoFaceEntry] },
+					on: {
+						add: (id: string) => {
+							hookSeen.push(id)
+						},
+					},
+				},
+			]),
+		)
+		expect(isBriefError(twoFaceError)).toBe(true)
+		expect(readBriefCode(twoFaceError)).toBe('INVALID')
+		expect(hookSeen).toStrictEqual([])
+
+		const proxyState = { resolves: 0 }
+		const twoFaceProxy = new Proxy(
+			{ id: 'shared', brief: b1, version: 1, hash: h1 },
+			{
+				getOwnPropertyDescriptor(target, prop) {
+					if (prop === 'version') {
+						proxyState.resolves += 1
+						return {
+							value: proxyState.resolves === 1 ? 1 : -99,
+							enumerable: true,
+							configurable: true,
+						}
+					}
+					return Reflect.getOwnPropertyDescriptor(target, prop)
+				},
+				get(target, prop, receiver) {
+					if (prop === 'version') {
+						return proxyState.resolves === 1 ? 1 : -99
+					}
+					return Reflect.get(target, prop, receiver)
+				},
+			},
+		)
+		const twoFaceProxyError = captureError(() =>
+			Reflect.apply(createBriefManager, undefined, [
+				{
+					snapshot: { records: [twoFaceProxy] },
+					on: {
+						add: (id: string) => {
+							hookSeen.push(id)
+						},
+					},
+				},
+			]),
+		)
+		expect(isBriefError(twoFaceProxyError)).toBe(true)
+		expect(readBriefCode(twoFaceProxyError)).toBe('INVALID')
+		expect(hookSeen).toStrictEqual([])
+
+		const source = {
+			records: [
+				{ id: h1, brief: b1, version: 2, hash: h1 },
+				{ id: h2, brief: b2, version: 3, hash: h2 },
+			],
+		}
+		const proxyManager = createBriefManager({ snapshot: new Proxy(source, {}) })
+		source.records.pop()
+		expect(proxyManager.count).toBe(2)
+		expect(proxyManager.brief(h2)?.version).toBe(3)
+		proxyManager.destroy()
+
+		const maxManager = createBriefManager({
+			snapshot: {
+				records: [{ id: 'max', brief: b1, version: Number.MAX_SAFE_INTEGER, hash: h1 }],
+			},
+		})
+		const noop = maxManager.add(b1, { id: 'max' })
+		expect(noop.version).toBe(Number.MAX_SAFE_INTEGER)
+		const overflow = captureError(() =>
+			maxManager.add(extendBrief(b1, { rules: ['Overflow rule.'] }), { id: 'max' }),
+		)
+		expect(isBriefError(overflow)).toBe(true)
+		expect(readBriefCode(overflow)).toBe('INVALID')
+		expect(maxManager.brief('max')?.version).toBe(Number.MAX_SAFE_INTEGER)
+		expect(isBriefManagerSnapshot(maxManager.snapshot())).toBe(true)
+		maxManager.destroy()
+
+		const seededIds: string[] = []
+		const ordered = createBriefManager({
+			snapshot: {
+				records: [
+					{ id: h1, brief: b1, version: 4, hash: h1 },
+					{ id: h2, brief: b2, version: 2, hash: h2 },
+				],
+			},
+			briefs: [b1],
+			on: {
+				add: (id) => {
+					seededIds.push(id)
+				},
+			},
+		})
+		expect(ordered.briefs().map((entry) => entry.id)).toEqual([h1, h2])
+		expect(ordered.brief(h1)?.version).toBe(4)
+		expect(seededIds).toEqual([h1])
+		ordered.destroy()
+	})
+
+	it('preserves registration order in locate across shared-content and collision updates', () => {
+		const briefA = buildReadyBrief({ rules: ['Registration order A.'] })
+		const briefB = buildReadyBrief({ rules: ['Registration order B.'] })
+		const hashB = briefToHash(briefB)
+
+		const sharedManager = createBriefManager()
+		sharedManager.add(briefA, { id: 'slot-1' })
+		sharedManager.add(briefB, { id: 'slot-2' })
+		sharedManager.add(briefB, { id: 'slot-1' })
+
+		expect(sharedManager.briefs().map((entry) => entry.id)).toEqual(['slot-1', 'slot-2'])
+		expect(sharedManager.locate(hashB).map((entry) => entry.id)).toEqual(['slot-1', 'slot-2'])
+		const restoredShared = createBriefManager({ snapshot: sharedManager.snapshot() })
+		expect(restoredShared.locate(hashB).map((entry) => entry.id)).toEqual(['slot-1', 'slot-2'])
+		sharedManager.destroy()
+		restoredShared.destroy()
+
+		const first = buildCollisionBrief('Plan release 42vu.')
+		const second = buildCollisionBrief('Plan release fuea.')
+		const collHash = briefToHash(first)
+		const collManager = createBriefManager()
+		collManager.add(first, { id: 'coll-1' })
+		collManager.add(second, { id: 'coll-2' })
+		collManager.add(briefA, { id: 'coll-1' })
+		collManager.add(first, { id: 'coll-1' })
+		expect(collManager.locate(collHash).map((entry) => entry.id)).toEqual(['coll-1', 'coll-2'])
+		collManager.destroy()
+	})
+
+	it('validates add options with resolveOptions and refuses malformed or non-line ids', () => {
+		const brief = buildReadyBrief()
+		const manager = createBriefManager()
+		const throwingId = Object.defineProperty({}, 'id', {
+			enumerable: true,
+			get() {
+				throw new TypeError('id getter boom')
+			},
+		})
+
+		for (const badOptions of [
+			{ id: '' },
+			{ id: 'slot\n1' },
+			{ id: 42 },
+			{ id: 'ok', extra: true },
+			throwingId,
+		]) {
+			const error = captureError(() => Reflect.apply(manager.add, manager, [brief, badOptions]))
+			expect(isBriefError(error)).toBe(true)
+			expect(readBriefCode(error)).toBe('INVALID')
+		}
+
+		expect(manager.count).toBe(0)
+		expect(isBriefManagerSnapshot(manager.snapshot())).toBe(true)
+		manager.destroy()
+	})
+
+	it('contains throwing getters, proxy traps, and revoked proxies in constructor briefs', () => {
+		const brief = buildReadyBrief()
+		const elementGetter: unknown[] = []
+		Object.defineProperty(elementGetter, 0, {
+			enumerable: true,
+			get() {
+				throw new RangeError('briefs[0] getter boom')
+			},
+		})
+		const proxyTrap = new Proxy([brief], {
+			get() {
+				throw new URIError('proxy array boom')
+			},
+		})
+		const revoked = Proxy.revocable([brief], {})
+		revoked.revoke()
+
+		for (const badBriefs of [elementGetter, proxyTrap, revoked.proxy]) {
+			const seen: string[] = []
+			const error = captureError(() =>
+				Reflect.apply(createBriefManager, undefined, [
+					{
+						briefs: badBriefs,
+						on: {
+							add: (id: string) => {
+								seen.push(id)
+							},
+						},
+					},
+				]),
+			)
+			expect(isBriefError(error)).toBe(true)
+			expect(readBriefCode(error)).toBe('INVALID')
+			expect(seen).toStrictEqual([])
+		}
 	})
 })

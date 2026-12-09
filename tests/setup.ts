@@ -919,6 +919,8 @@ export function collectDestroyedCalls(
 		() => registry.has('x'),
 		() => registry.brief('x'),
 		() => registry.briefs(),
+		() => registry.locate('x'),
+		() => registry.snapshot(),
 		() => registry.add(buildReadyBrief()),
 		() => registry.remove('x'),
 	]

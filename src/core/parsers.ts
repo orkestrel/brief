@@ -1,6 +1,6 @@
-import type { Brief } from './types.js'
+import type { Brief, BriefManagerSnapshot } from './types.js'
 import { parseJSONAs } from '@orkestrel/contract'
-import { isBrief } from './validators.js'
+import { isBrief, isBriefManagerSnapshot } from './validators.js'
 
 /**
  * Parses a JSON string into a `Brief`.
@@ -33,4 +33,22 @@ import { isBrief } from './validators.js'
  */
 export function parseBrief(value: string): Brief | undefined {
 	return parseJSONAs(value, isBrief)
+}
+
+/**
+ * Parses a JSON string into a {@link BriefManagerSnapshot}.
+ *
+ * @param value - The JSON text to parse.
+ * @returns The `BriefManagerSnapshot` when the parsed value satisfies `isBriefManagerSnapshot`, otherwise `undefined`.
+ *
+ * @example
+ * ```ts
+ * import { parseBriefManagerSnapshot } from '@orkestrel/brief'
+ *
+ * parseBriefManagerSnapshot('{"records":[]}') // { records: [] }
+ * parseBriefManagerSnapshot('not json') // undefined
+ * ```
+ */
+export function parseBriefManagerSnapshot(value: string): BriefManagerSnapshot | undefined {
+	return parseJSONAs(value, isBriefManagerSnapshot)
 }

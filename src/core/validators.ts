@@ -2,6 +2,7 @@ import type { Guard } from '@orkestrel/contract'
 import type {
 	Brief,
 	BriefInput,
+	BriefManagerSnapshot,
 	Citation,
 	Example,
 	Gap,
@@ -26,9 +27,11 @@ import {
 	isAuditFault,
 	isInteger,
 	isNonEmptyString,
+	isSafeInteger,
 	isString,
 	literalOf,
 	recordOf,
+	whereOf,
 } from '@orkestrel/contract'
 import { isInterpretation } from '@orkestrel/interpret'
 import {
@@ -321,4 +324,33 @@ export const isBriefInput: Guard<BriefInput> = recordOf(
 		proofs: arrayOf(isProof),
 	},
 	true,
+)
+
+/**
+ * Checks whether the value is a valid {@link BriefManagerSnapshot} with unique record ids and safe positive versions.
+ *
+ * @param value - The value to inspect.
+ * @returns True if `value` satisfies the `BriefManagerSnapshot` contract; false otherwise.
+ *
+ * @example
+ * ```ts
+ * import { isBriefManagerSnapshot } from '@orkestrel/brief'
+ *
+ * isBriefManagerSnapshot({ records: [] }) // true
+ * isBriefManagerSnapshot({ records: [{ id: 'x' }] }) // false
+ * ```
+ */
+export const isBriefManagerSnapshot: Guard<BriefManagerSnapshot> = whereOf(
+	recordOf({
+		records: arrayOf(
+			recordOf({
+				id: isLine,
+				brief: isBrief,
+				version: andOf(isSafeInteger, boundsOf(1)),
+				hash: isLine,
+			}),
+		),
+	}),
+	(snapshot): snapshot is BriefManagerSnapshot =>
+		new Set(snapshot.records.map((entry) => entry.id)).size === snapshot.records.length,
 )

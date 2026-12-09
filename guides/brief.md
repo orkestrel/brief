@@ -121,12 +121,14 @@ pipeline at all.
 | `BriefStageRecord`       | type      | `InterpretStageRecord \| DraftStageRecord \| GateStageRecord \| PinStageRecord`                                                                                                        | Represents one pipeline phase, discriminated by `stage`.                                            |
 | `BriefStageFailure`      | interface | `{ stage, code, message }`                                                                                                                                                             | Represents a visible marker for a phase that failed.                                                |
 | `BriefRecord`            | interface | `{ id, brief, version, hash }`                                                                                                                                                         | Represents a versioned, content-hashed `Brief` inside a `BriefManagerInterface`.                    |
+| `BriefExtension`         | interface | `{ task?, authority?, manifest?, outcomes?, rules?, invariants?, givens?, examples?, assumptions?, citations?, gaps?, risks?, output?, proofs? }`                                      | Supplies partial section overrides to derive a new unpinned `Brief` draft with `extendBrief`.       |
+| `BriefManagerSnapshot`   | interface | `{ records }`                                                                                                                                                                          | Captures the portable serialized state of a `BriefManagerInterface`.                                |
 | `BriefCompilerEventMap`  | type      | `{ readonly compile: readonly [briefing: Briefing]; readonly block: readonly [questions: readonly Gap[]]; readonly error: readonly [error: unknown]; readonly destroy: readonly []; }` | Declares the `BriefCompiler`'s push observation surface.                                            |
 | `BriefCompilerOptions`   | interface | `{ interpret?, reason?, actions?, domains?, on?, error? }`                                                                                                                             | Represents the input to `createBriefCompiler`.                                                      |
 | `BriefCompilerInterface` | interface | `{ emitter, interpret, reason, compile(), gate(), destroy() }`                                                                                                                         | Declares the compilation orchestrator contract.                                                     |
 | `BriefManagerEventMap`   | type      | `{ readonly add: readonly [id: string]; readonly remove: readonly [id: string]; readonly destroy: readonly []; }`                                                                      | Declares the `BriefManager`'s push observation surface.                                             |
-| `BriefManagerOptions`    | interface | `{ briefs?, on?, error? }`                                                                                                                                                             | Represents the input to `createBriefManager`.                                                       |
-| `BriefManagerInterface`  | interface | `{ emitter, count, has(), brief(), briefs(), add(), remove(), destroy() }`                                                                                                             | Declares the brief registry contract.                                                               |
+| `BriefManagerOptions`    | interface | `{ snapshot?, briefs?, on?, error? }`                                                                                                                                                  | Represents the input to `createBriefManager`.                                                       |
+| `BriefManagerInterface`  | interface | `{ emitter, count, has(), brief(), briefs(), add(), remove(), locate(), snapshot(), destroy() }`                                                                                       | Declares the brief registry contract.                                                               |
 
 The `Briefing` deliberately carries cross-package payloads by their originating types:
 `interpretation` is an `@orkestrel/interpret` `Interpretation`, `verdict` is an
@@ -240,32 +242,34 @@ guards the same way with `@orkestrel/interpret`'s published `isInterpretation`, 
 doors: the borrowed engine's return and a caller-supplied `interpretation`. A malformed value at
 either door records `INTERPRET_FAILED` instead of throwing out of `compile`.
 
-| Name              | Kind  | Signature              | Summary                                                                                          |
-| ----------------- | ----- | ---------------------- | ------------------------------------------------------------------------------------------------ |
-| `isText`          | const | `Guard<string>`        | Checks whether the value is a string holding no line terminator, empty included.                 |
-| `isLine`          | const | `Guard<string>`        | Checks whether the value is a non-empty string holding no line terminator.                       |
-| `isTaskOperation` | const | `Guard<TaskOperation>` | Checks whether the value is one of the `TaskOperation` literals.                                 |
-| `isTaskDomain`    | const | `Guard<TaskDomain>`    | Checks whether the value is one of the `TaskDomain` literals.                                    |
-| `isOutputFormat`  | const | `Guard<OutputFormat>`  | Checks whether the value is one of the `OutputFormat` literals.                                  |
-| `isRiskSeverity`  | const | `Guard<RiskSeverity>`  | Checks whether the value is one of the `RiskSeverity` literals.                                  |
-| `isTask`          | const | `Guard<Task>`          | Checks whether the value is a well-formed `Task` — both vocabularies closed, statement one line. |
-| `isReference`     | const | `Guard<Reference>`     | Checks whether the value is a well-formed `Reference` — both members required, both single-line. |
-| `isManifest`      | const | `Guard<Manifest>`      | Checks whether the value is a well-formed `Manifest`.                                            |
-| `isOutcome`       | const | `Guard<Outcome>`       | Checks whether the value is a well-formed `Outcome` — `rank` a positive integer.                 |
-| `isGiven`         | const | `Guard<Given>`         | Checks whether the value is a well-formed `Given` — its `value` may be empty but stays one line. |
-| `isExample`       | const | `Guard<Example>`       | Checks whether the value is a well-formed `Example`.                                             |
-| `isCitation`      | const | `Guard<Citation>`      | Checks whether the value is a well-formed `Citation` — every member single-line.                 |
-| `isGap`           | const | `Guard<Gap>`           | Checks whether the value is a well-formed `Gap`.                                                 |
-| `isRisk`          | const | `Guard<Risk>`          | Checks whether the value is a well-formed `Risk` — `severity` on the closed vocabulary.          |
-| `isOutput`        | const | `Guard<Output>`        | Checks whether the value is a well-formed `Output` — `format` on the closed vocabulary.          |
-| `isProof`         | const | `Guard<Proof>`         | Checks whether the value is a well-formed `Proof`.                                               |
-| `isBrief`         | const | `Guard<Brief>`         | Checks whether the value satisfies the whole exact-record `Brief` contract.                      |
-| `isBriefInput`    | const | `Guard<BriefInput>`    | Checks whether the value satisfies the whole exact-record `BriefInput` contract.                 |
+| Name                     | Kind  | Signature                     | Summary                                                                                                       |
+| ------------------------ | ----- | ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `isText`                 | const | `Guard<string>`               | Checks whether the value is a string holding no line terminator, empty included.                              |
+| `isLine`                 | const | `Guard<string>`               | Checks whether the value is a non-empty string holding no line terminator.                                    |
+| `isTaskOperation`        | const | `Guard<TaskOperation>`        | Checks whether the value is one of the `TaskOperation` literals.                                              |
+| `isTaskDomain`           | const | `Guard<TaskDomain>`           | Checks whether the value is one of the `TaskDomain` literals.                                                 |
+| `isOutputFormat`         | const | `Guard<OutputFormat>`         | Checks whether the value is one of the `OutputFormat` literals.                                               |
+| `isRiskSeverity`         | const | `Guard<RiskSeverity>`         | Checks whether the value is one of the `RiskSeverity` literals.                                               |
+| `isTask`                 | const | `Guard<Task>`                 | Checks whether the value is a well-formed `Task` — both vocabularies closed, statement one line.              |
+| `isReference`            | const | `Guard<Reference>`            | Checks whether the value is a well-formed `Reference` — both members required, both single-line.              |
+| `isManifest`             | const | `Guard<Manifest>`             | Checks whether the value is a well-formed `Manifest`.                                                         |
+| `isOutcome`              | const | `Guard<Outcome>`              | Checks whether the value is a well-formed `Outcome` — `rank` a positive integer.                              |
+| `isGiven`                | const | `Guard<Given>`                | Checks whether the value is a well-formed `Given` — its `value` may be empty but stays one line.              |
+| `isExample`              | const | `Guard<Example>`              | Checks whether the value is a well-formed `Example`.                                                          |
+| `isCitation`             | const | `Guard<Citation>`             | Checks whether the value is a well-formed `Citation` — every member single-line.                              |
+| `isGap`                  | const | `Guard<Gap>`                  | Checks whether the value is a well-formed `Gap`.                                                              |
+| `isRisk`                 | const | `Guard<Risk>`                 | Checks whether the value is a well-formed `Risk` — `severity` on the closed vocabulary.                       |
+| `isOutput`               | const | `Guard<Output>`               | Checks whether the value is a well-formed `Output` — `format` on the closed vocabulary.                       |
+| `isProof`                | const | `Guard<Proof>`                | Checks whether the value is a well-formed `Proof`.                                                            |
+| `isBrief`                | const | `Guard<Brief>`                | Checks whether the value satisfies the whole exact-record `Brief` contract.                                   |
+| `isBriefInput`           | const | `Guard<BriefInput>`           | Checks whether the value satisfies the whole exact-record `BriefInput` contract.                              |
+| `isBriefManagerSnapshot` | const | `Guard<BriefManagerSnapshot>` | Checks whether the value is a valid `BriefManagerSnapshot` with unique record ids and safe positive versions. |
 
 ```ts
 import {
 	isBrief,
 	isBriefInput,
+	isBriefManagerSnapshot,
 	isGap,
 	isProof,
 	isTask,
@@ -302,6 +306,7 @@ isOutputFormat('diff') // true
 isProof({ text: 'tests pass', command: 'npm run test:src:core' }) // true
 isBrief({ task: { operation: 'plan', domain: 'ops', statement: 'x.' } }) // false — sections missing
 isBriefInput({ text: 'Refactor useForm.' }) // true
+isBriefManagerSnapshot({ records: [] }) // true
 ```
 
 ### Shapers
@@ -469,33 +474,34 @@ Pure, exported utility functions — the referentially-transparent leaves behind
 `BriefCompiler` and the projection surface. Projections use the `{noun}To{Noun}` idiom: each
 consumes a whole and returns a derived view of it.
 
-| Name                     | Kind     | Signature                                                                                                                                              | Summary                                                                                |
-| ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| `briefToMarkdown`        | function | `(input: Brief) => string`                                                                                                                             | Projects a brief into the copy-ready agent prompt.                                     |
-| `briefToGoal`            | function | `(input: Brief, turns?: number) => string`                                                                                                             | Projects a brief into a `/goal` completion condition.                                  |
-| `briefToDispatch`        | function | `(input: Brief) => Dispatch`                                                                                                                           | Projects a brief into a subagent `Dispatch`.                                           |
-| `briefToSubject`         | function | `(source: Brief) => Subject`                                                                                                                           | Projects a brief into the reasons `Subject` of readiness measures the gate reads.      |
-| `briefToHash`            | function | `(source: Brief) => string`                                                                                                                            | Computes the canonical structural digest of a brief's content.                         |
-| `briefToTrace`           | function | `(source: Brief) => string`                                                                                                                            | Renders the one-line census `pinBrief` stamps onto a brief.                            |
-| `briefToContent`         | function | `(source: Brief) => string`                                                                                                                            | Renders the canonical text of exactly what a brief's hash describes.                   |
-| `findUnmetRules`         | function | `(source: Brief) => readonly string[]`                                                                                                                 | Lists the readiness rules a brief fails, computed directly from its own measures.      |
-| `pinBrief`               | function | `(source: Brief) => Brief`                                                                                                                             | Returns a fresh brief with `trace` and `hash` derived from its own content.            |
-| `snapshotBrief`          | function | `(source: Brief) => Brief`                                                                                                                             | Returns a deeply owned, deeply frozen copy of a brief, refusing anything off-contract. |
-| `captureValue`           | function | `(source: unknown, members: readonly string[]) => unknown`                                                                                             | Captures one stable, frozen view of a foreign contract value.                          |
-| `assertBrief`            | function | `(value: unknown) => Brief`                                                                                                                            | Narrows unknown data to a `Brief`, throwing when it is off-contract.                   |
-| `exampleToLines`         | function | `(entry: Example) => readonly string[]`                                                                                                                | Renders one exemplar as markdown lines.                                                |
-| `validateBrief`          | function | `(source: Brief) => ReasonValidationResult`                                                                                                            | Runs the semantic pass over an already-shape-valid brief.                              |
-| `countSentences`         | function | `(statement: string) => number`                                                                                                                        | Counts the sentences a statement holds.                                                |
-| `findBlockingGaps`       | function | `(source: Brief) => readonly Gap[]`                                                                                                                    | Lists the gaps that block emission.                                                    |
-| `findManifestOverlaps`   | function | `(source: Brief) => readonly string[]`                                                                                                                 | Lists the paths appearing in more than one manifest partition.                         |
-| `findUngrantedAuthority` | function | `(source: Brief) => readonly string[]`                                                                                                                 | Lists the authority paths the manifest never grants access to.                         |
-| `findUnpairedGaps`       | function | `(source: Brief) => readonly Gap[]`                                                                                                                    | Lists the open gaps with no assumption to stand on.                                    |
-| `deriveStatement`        | function | `(text: string) => string \| undefined`                                                                                                                | Derives one imperative statement from free text.                                       |
-| `deriveTask`             | function | `(intent: Intent, text: string, actions: Readonly<Record<string, TaskOperation>>, domains: Readonly<Record<string, TaskDomain>>) => Task \| undefined` | Derives a `Task` from an interprets `Intent` through the caller's vocabularies.        |
-| `deriveGivens`           | function | `(entities: readonly Entity[]) => readonly Given[]`                                                                                                    | Derives `Given[]` from an interprets `Entity[]`.                                       |
-| `deriveGaps`             | function | `(ambiguities: readonly Ambiguity[]) => readonly Gap[]`                                                                                                | Derives `Gap[]` from an interprets `Ambiguity[]`.                                      |
-| `freezeDeep`             | function | `<T>(value: T) => T`                                                                                                                                   | Freezes a value and everything reachable from it.                                      |
-| `freezeBranch`           | function | `<T>(value: T, seen: WeakSet<object>) => T`                                                                                                            | Freezes one branch of a value graph, skipping what the visited set already holds.      |
+| Name                     | Kind     | Signature                                                                                                                                              | Summary                                                                                                 |
+| ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `briefToMarkdown`        | function | `(input: Brief) => string`                                                                                                                             | Projects a brief into the copy-ready agent prompt.                                                      |
+| `briefToGoal`            | function | `(input: Brief, turns?: number) => string`                                                                                                             | Projects a brief into a `/goal` completion condition.                                                   |
+| `briefToDispatch`        | function | `(input: Brief) => Dispatch`                                                                                                                           | Projects a brief into a subagent `Dispatch`.                                                            |
+| `briefToSubject`         | function | `(source: Brief) => Subject`                                                                                                                           | Projects a brief into the reasons `Subject` of readiness measures the gate reads.                       |
+| `briefToHash`            | function | `(source: Brief) => string`                                                                                                                            | Computes the canonical structural digest of a brief's content.                                          |
+| `briefToTrace`           | function | `(source: Brief) => string`                                                                                                                            | Renders the one-line census `pinBrief` stamps onto a brief.                                             |
+| `briefToContent`         | function | `(source: Brief) => string`                                                                                                                            | Renders the canonical text of exactly what a brief's hash describes.                                    |
+| `findUnmetRules`         | function | `(source: Brief) => readonly string[]`                                                                                                                 | Lists the readiness rules a brief fails, computed directly from its own measures.                       |
+| `pinBrief`               | function | `(source: Brief) => Brief`                                                                                                                             | Returns a fresh brief with `trace` and `hash` derived from its own content.                             |
+| `snapshotBrief`          | function | `(source: Brief) => Brief`                                                                                                                             | Returns a deeply owned, deeply frozen copy of a brief, refusing anything off-contract.                  |
+| `captureValue`           | function | `(source: unknown, members: readonly string[]) => unknown`                                                                                             | Captures one stable, frozen view of a foreign contract value.                                           |
+| `assertBrief`            | function | `(value: unknown) => Brief`                                                                                                                            | Narrows unknown data to a `Brief`, throwing when it is off-contract.                                    |
+| `exampleToLines`         | function | `(entry: Example) => readonly string[]`                                                                                                                | Renders one exemplar as markdown lines.                                                                 |
+| `validateBrief`          | function | `(source: Brief) => ReasonValidationResult`                                                                                                            | Runs the semantic pass over an already-shape-valid brief.                                               |
+| `countSentences`         | function | `(statement: string) => number`                                                                                                                        | Counts the sentences a statement holds.                                                                 |
+| `findBlockingGaps`       | function | `(source: Brief) => readonly Gap[]`                                                                                                                    | Lists the gaps that block emission.                                                                     |
+| `findManifestOverlaps`   | function | `(source: Brief) => readonly string[]`                                                                                                                 | Lists the paths appearing in more than one manifest partition.                                          |
+| `findUngrantedAuthority` | function | `(source: Brief) => readonly string[]`                                                                                                                 | Lists the authority paths the manifest never grants access to.                                          |
+| `findUnpairedGaps`       | function | `(source: Brief) => readonly Gap[]`                                                                                                                    | Lists the open gaps with no assumption to stand on.                                                     |
+| `deriveStatement`        | function | `(text: string) => string \| undefined`                                                                                                                | Derives one imperative statement from free text.                                                        |
+| `deriveTask`             | function | `(intent: Intent, text: string, actions: Readonly<Record<string, TaskOperation>>, domains: Readonly<Record<string, TaskDomain>>) => Task \| undefined` | Derives a `Task` from an interprets `Intent` through the caller's vocabularies.                         |
+| `deriveGivens`           | function | `(entities: readonly Entity[]) => readonly Given[]`                                                                                                    | Derives `Given[]` from an interprets `Entity[]`.                                                        |
+| `deriveGaps`             | function | `(ambiguities: readonly Ambiguity[]) => readonly Gap[]`                                                                                                | Derives `Gap[]` from an interprets `Ambiguity[]`.                                                       |
+| `freezeDeep`             | function | `<T>(value: T) => T`                                                                                                                                   | Freezes a value and everything reachable from it.                                                       |
+| `freezeBranch`           | function | `<T>(value: T, seen: WeakSet<object>) => T`                                                                                                            | Freezes one branch of a value graph, skipping what the visited set already holds.                       |
+| `extendBrief`            | function | `(base: Brief, changes: BriefExtension) => Brief`                                                                                                      | Derives a fresh, deeply frozen unpinned `Brief` draft by merging partial section overrides onto `base`. |
 
 ```ts
 import {
@@ -511,6 +517,7 @@ import {
 	deriveGivens,
 	deriveStatement,
 	deriveTask,
+	extendBrief,
 	freezeDeep,
 	findBlockingGaps,
 	findUngrantedAuthority,
@@ -554,6 +561,7 @@ const leaf = () => 'ready'
 const captured = captureValue({ leaf }, ['leaf'])
 Object.isFrozen(captured) // true — the view a Briefing replays
 Reflect.get(Object(captured), 'leaf') === leaf // true — an uncloneable leaf keeps its identity
+extendBrief(pinned, { rules: ['Keep hashes pure.'] }).hash // undefined — unpinned draft
 ```
 
 `validateBrief` errors on the structural violations no assumption can paper over — a
@@ -578,15 +586,17 @@ grant as the same literal path the authority carries.
 
 ### Parsers
 
-| Name         | Kind     | Signature                               | Summary                              |
-| ------------ | -------- | --------------------------------------- | ------------------------------------ |
-| `parseBrief` | function | `(value: string) => Brief \| undefined` | Parses a JSON string into a `Brief`. |
+| Name                        | Kind     | Signature                                              | Summary                                             |
+| --------------------------- | -------- | ------------------------------------------------------ | --------------------------------------------------- |
+| `parseBrief`                | function | `(value: string) => Brief \| undefined`                | Parses a JSON string into a `Brief`.                |
+| `parseBriefManagerSnapshot` | function | `(value: string) => BriefManagerSnapshot \| undefined` | Parses a JSON string into a `BriefManagerSnapshot`. |
 
 ```ts
-import { parseBrief } from '@orkestrel/brief'
+import { parseBrief, parseBriefManagerSnapshot } from '@orkestrel/brief'
 
 parseBrief('not json') // undefined
 parseBrief(JSON.stringify(pinned))?.hash === pinned.hash // true — briefs round-trip JSON
+parseBriefManagerSnapshot('{"records":[]}') // { records: [] }
 ```
 
 Coerce a bare vocabulary value with `parseEnum` from `@orkestrel/contract` against the
@@ -706,14 +716,16 @@ of `remove` is declared first so an id list resolves to the batch form, and it r
 `true` only when every listed id was present. A call after `destroy()` throws
 `BriefError('DESTROYED', …)`.
 
-| Method    | Returns                    | Summary                                                                                     |
-| --------- | -------------------------- | ------------------------------------------------------------------------------------------- |
-| `has`     | `boolean`                  | Reports whether a brief with the given id is registered.                                    |
-| `brief`   | `BriefRecord \| undefined` | Looks up one registered brief record by id.                                                 |
-| `briefs`  | `readonly BriefRecord[]`   | Lists every registered brief record.                                                        |
-| `add`     | `BriefRecord`              | Registers one brief from its data, minting the id from its content hash when none is given. |
-| `remove`  | `boolean` (or `void`)      | Removes the listed briefs by id, one brief by id, or every brief.                           |
-| `destroy` | `void`                     | Tears the registry down idempotently — the collection first, the emitter last.              |
+| Method     | Returns                    | Summary                                                                                     |
+| ---------- | -------------------------- | ------------------------------------------------------------------------------------------- |
+| `has`      | `boolean`                  | Reports whether a brief with the given id is registered.                                    |
+| `brief`    | `BriefRecord \| undefined` | Looks up one registered brief record by id.                                                 |
+| `briefs`   | `readonly BriefRecord[]`   | Lists every registered brief record.                                                        |
+| `locate`   | `readonly BriefRecord[]`   | Looks up all registered brief records carrying `hash`.                                      |
+| `snapshot` | `BriefManagerSnapshot`     | Captures a portable snapshot of every registered brief record.                              |
+| `add`      | `BriefRecord`              | Registers one brief from its data, minting the id from its content hash when none is given. |
+| `remove`   | `boolean` (or `void`)      | Removes the listed briefs by id, one brief by id, or every brief.                           |
+| `destroy`  | `void`                     | Tears the registry down idempotently — the collection first, the emitter last.              |
 
 ```ts
 import { BriefManager, buildBrief, buildTask, createBriefManager } from '@orkestrel/brief'
@@ -725,8 +737,14 @@ record.version // 1
 registry.has(record.id) // true
 registry.brief(record.id) // the BriefRecord, or undefined
 registry.briefs() // every registered record
+registry.locate(record.hash) // [record]
+const snap = registry.snapshot() // { records: [record] }
 registry.remove([record.id]) // true — the batch form, declared first
 registry.destroy()
+
+const restored = createBriefManager({ snapshot: snap })
+restored.locate(record.hash).length // 1
+restored.destroy()
 
 new BriefManager().destroy() // the class is public; the factory is the ordinary entry point
 ```

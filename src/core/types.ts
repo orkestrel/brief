@@ -428,6 +428,29 @@ export interface BriefRecord {
 	readonly hash: string
 }
 
+/** Supplies partial section overrides to derive a new unpinned {@link Brief} draft with {@link extendBrief}. */
+export interface BriefExtension {
+	readonly task?: Task
+	readonly authority?: readonly Reference[]
+	readonly manifest?: Manifest
+	readonly outcomes?: readonly Outcome[]
+	readonly rules?: readonly string[]
+	readonly invariants?: readonly string[]
+	readonly givens?: readonly Given[]
+	readonly examples?: readonly Example[]
+	readonly assumptions?: readonly string[]
+	readonly citations?: readonly Citation[]
+	readonly gaps?: readonly Gap[]
+	readonly risks?: readonly Risk[]
+	readonly output?: Output
+	readonly proofs?: readonly Proof[]
+}
+
+/** Captures the portable serialized state of a {@link BriefManagerInterface}. */
+export interface BriefManagerSnapshot {
+	readonly records: readonly BriefRecord[]
+}
+
 /**
  * Declares the `BriefCompiler`'s push observation surface.
  *
@@ -543,6 +566,8 @@ export type BriefManagerEventMap = {
 
 /** Represents the input to `createBriefManager`. */
 export interface BriefManagerOptions {
+	/** Optional portable snapshot used to restore prior records and hash indexes without emitting `add` events. */
+	readonly snapshot?: BriefManagerSnapshot
 	readonly briefs?: readonly Brief[]
 	readonly on?: EmitterHooks<BriefManagerEventMap>
 	readonly error?: EmitterErrorHandler
@@ -607,6 +632,19 @@ export interface BriefManagerInterface {
 	remove(ids: readonly string[]): boolean
 	remove(id: string): boolean
 	remove(): void
+	/**
+	 * Looks up all registered brief records carrying `hash`.
+	 *
+	 * @param hash - The structural content digest to match.
+	 * @returns Matching records in registration order; empty when absent.
+	 */
+	locate(hash: string): readonly BriefRecord[]
+	/**
+	 * Captures a portable snapshot of every registered brief record.
+	 *
+	 * @returns A deeply cloned snapshot preserving record ids, briefs, versions, and hashes.
+	 */
+	snapshot(): BriefManagerSnapshot
 	/**
 	 * Tears the registry down idempotently — the collection first, the emitter last.
 	 *

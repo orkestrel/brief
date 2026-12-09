@@ -32,6 +32,7 @@ import {
 	deriveStatement,
 	deriveTask,
 	exampleToLines,
+	extendBrief,
 	findBlockingGaps,
 	findUngrantedAuthority,
 	findManifestOverlaps,
@@ -1333,5 +1334,109 @@ describe('pinBrief single-clone invariance', () => {
 		expect(Object.isFrozen(pinned.outcomes)).toBe(true)
 		expect(isBrief(pinned)).toBe(true)
 		expect(pinBrief(pinned)).toStrictEqual(pinned)
+	})
+})
+
+describe('extendBrief', () => {
+	it('derives a deeply frozen unpinned draft leaving base and changes isolated', () => {
+		const rules = ['Add no deps.']
+		const extraRules = ['Keep snapshots pure.']
+		const base = pinBrief(buildReadyBrief({ rules }))
+		const extended = extendBrief(base, {
+			rules: extraRules,
+			assumptions: ['Existing invariants hold.'],
+		})
+		extraRules.push('Mutated later')
+
+		expect(extended.trace).toBeUndefined()
+		expect(extended.hash).toBeUndefined()
+		expect(extended.task).toEqual(base.task)
+		expect(extended.rules).toEqual(['Keep snapshots pure.'])
+		expect(extended.assumptions).toEqual(['Existing invariants hold.'])
+		expect(base.rules).toEqual(['Add no deps.'])
+		expect(base.hash).toBe(pinBrief(buildReadyBrief({ rules })).hash)
+		expect(Object.isFrozen(extended)).toBe(true)
+		expect(Object.isFrozen(extended.rules)).toBe(true)
+	})
+
+	it('throws BriefError INVALID on off-contract base or extension changes', () => {
+		const base = buildReadyBrief()
+		const badBase = captureError(() => Reflect.apply(extendBrief, undefined, [{ bad: true }, {}]))
+		expect(isBriefError(badBase)).toBe(true)
+		expect(readBriefCode(badBase)).toBe('INVALID')
+
+		const badChanges = captureError(() =>
+			Reflect.apply(extendBrief, undefined, [base, { extra: true }]),
+		)
+		expect(isBriefError(badChanges)).toBe(true)
+		expect(readBriefCode(badChanges)).toBe('INVALID')
+
+		const invalidRules = captureError(() =>
+			Reflect.apply(extendBrief, undefined, [base, { rules: [''] }]),
+		)
+		expect(isBriefError(invalidRules)).toBe(true)
+		expect(readBriefCode(invalidRules)).toBe('INVALID')
+	})
+
+	it('refuses accessors, throwing proxies, explicit undefined, and derived keys while accepting plain proxies', () => {
+		const base = pinBrief(buildReadyBrief({ rules: ['Base rule.'] }))
+		const throwingChanges = Object.defineProperty({}, 'rules', {
+			enumerable: true,
+			get() {
+				throw new Error('changes boom')
+			},
+		})
+		const throwingError = captureError(() =>
+			Reflect.apply(extendBrief, undefined, [base, throwingChanges]),
+		)
+		expect(isBriefError(throwingError)).toBe(true)
+		expect(readBriefCode(throwingError)).toBe('INVALID')
+
+		const state = { reads: 0 }
+		const accessorChanges: Partial<Brief> = Object.defineProperty({}, 'rules', {
+			enumerable: true,
+			get() {
+				state.reads += 1
+				return state.reads === 1 ? ['Rule one.'] : ['Rule two.']
+			},
+		})
+		const accessorError = captureError(() =>
+			Reflect.apply(extendBrief, undefined, [base, accessorChanges]),
+		)
+		expect(isBriefError(accessorError)).toBe(true)
+		expect(readBriefCode(accessorError)).toBe('INVALID')
+		expect(state.reads).toBe(0)
+
+		const throwingProxy = captureError(() =>
+			Reflect.apply(extendBrief, undefined, [
+				base,
+				new Proxy(
+					{},
+					{
+						ownKeys() {
+							throw new Error('proxy boom')
+						},
+					},
+				),
+			]),
+		)
+		expect(isBriefError(throwingProxy)).toBe(true)
+		expect(readBriefCode(throwingProxy)).toBe('INVALID')
+
+		for (const rejected of [
+			{ rules: undefined },
+			{ hash: '12345678' },
+			{ trace: 'plan/ops · outcomes:1 · gaps:0/0 · proofs:1' },
+		]) {
+			const refused = captureError(() => Reflect.apply(extendBrief, undefined, [base, rejected]))
+			expect(isBriefError(refused)).toBe(true)
+			expect(readBriefCode(refused)).toBe('INVALID')
+		}
+
+		const proxied = extendBrief(base, new Proxy({ rules: ['Proxied rule.'] }, {}))
+		expect(proxied.rules).toEqual(['Proxied rule.'])
+		expect(proxied.trace).toBeUndefined()
+		expect(proxied.hash).toBeUndefined()
+		expect(Object.isFrozen(proxied)).toBe(true)
 	})
 })

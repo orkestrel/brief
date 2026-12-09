@@ -4,6 +4,7 @@ import {
 	buildTask,
 	isBrief,
 	isBriefInput,
+	isBriefManagerSnapshot,
 	isCitation,
 	isExample,
 	isGap,
@@ -365,5 +366,47 @@ describe('isBriefInput', () => {
 			},
 		})
 		expect(isBriefInput(throwingSegments)).toBe(false)
+	})
+
+	it('validates BriefManagerSnapshot uniqueness, positive safe versions, and hostile proxies', () => {
+		const brief = buildReadyBrief()
+		expect(isBriefManagerSnapshot({ records: [] })).toBe(true)
+		expect(
+			isBriefManagerSnapshot({
+				records: [{ id: 'r1', brief, version: 2, hash: 'abcd1234' }],
+			}),
+		).toBe(true)
+		expect(
+			isBriefManagerSnapshot({
+				records: [
+					{ id: 'dup', brief, version: 1, hash: 'a' },
+					{ id: 'dup', brief, version: 2, hash: 'b' },
+				],
+			}),
+		).toBe(false)
+		expect(
+			isBriefManagerSnapshot({
+				records: [{ id: 'r1', brief, version: 0, hash: 'a' }],
+			}),
+		).toBe(false)
+		expect(
+			isBriefManagerSnapshot({
+				records: [{ id: 'r1', brief, version: 1.5, hash: 'a' }],
+			}),
+		).toBe(false)
+		expect(
+			isBriefManagerSnapshot({
+				records: [{ id: 'r1', brief, version: Number.MAX_SAFE_INTEGER + 1, hash: 'a' }],
+			}),
+		).toBe(false)
+		expect(
+			isBriefManagerSnapshot({
+				records: [{ id: 'r1', brief: { bad: true }, version: 1, hash: 'a' }],
+			}),
+		).toBe(false)
+		expect(isBriefManagerSnapshot({ records: [], extra: true })).toBe(false)
+		for (const value of buildAdversarialValues()) {
+			expect(typeof isBriefManagerSnapshot(value)).toBe('boolean')
+		}
 	})
 })

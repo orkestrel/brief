@@ -1,7 +1,9 @@
+import type { Guard } from '@orkestrel/contract'
 import type { Ambiguity, Entity, Intent } from '@orkestrel/interpret'
 import type { LogicalDefinition, ReasonValidationResult, Rule, Subject } from '@orkestrel/reason'
 import type {
 	Brief,
+	BriefExtension,
 	Citation,
 	Dispatch,
 	Example,
@@ -19,7 +21,14 @@ import type {
 	TaskDomain,
 	TaskOperation,
 } from './types.js'
-import { isObject, isString } from '@orkestrel/contract'
+import {
+	arrayOf,
+	attempt,
+	cloneJSONRecord,
+	isObject,
+	isString,
+	recordOf,
+} from '@orkestrel/contract'
 import { canonicalize, collapseWhitespace, digestValue } from '@orkestrel/interpret'
 import {
 	createAtom,
@@ -31,7 +40,23 @@ import {
 import { snapshotBrief } from './cloners.js'
 import { BriefError } from './errors.js'
 import { BLANK_PATTERN, DEFAULT_BRIEF_TURNS, GATE_ID, LINE_BREAK_PATTERN } from './constants.js'
-import { isBrief, isTaskDomain, isTaskOperation } from './validators.js'
+import {
+	isBrief,
+	isCitation,
+	isExample,
+	isGap,
+	isGiven,
+	isLine,
+	isManifest,
+	isOutcome,
+	isOutput,
+	isProof,
+	isReference,
+	isRisk,
+	isTask,
+	isTaskDomain,
+	isTaskOperation,
+} from './validators.js'
 
 /**
  * Assembles a `Task` from an operation, a domain, and a statement.
@@ -1395,4 +1420,72 @@ export function deriveGaps(ambiguities: readonly Ambiguity[]): readonly Gap[] {
 			...(candidates.length === 0 ? {} : { candidates }),
 		})
 	})
+}
+
+/**
+ * Derives a fresh, deeply frozen unpinned {@link Brief} draft by merging partial section overrides onto `base`.
+ *
+ * @remarks
+ * Stripping `trace` and `hash` keeps the returned draft explicitly unpinned until re-gated and passed through
+ * `pinBrief`, while `snapshotBrief` ensures neither `base` nor `changes` shares mutable references with the result.
+ *
+ * @param base - The source brief to extend.
+ * @param changes - Partial authored section overrides conforming to {@link BriefExtension}.
+ * @returns A fresh, deeply frozen, unpinned {@link Brief} draft.
+ * @throws {@link BriefError} `INVALID` when `base` or `changes` fails contract validation.
+ *
+ * @example
+ * ```ts
+ * import { buildBrief, buildTask, extendBrief, pinBrief } from '@orkestrel/brief'
+ *
+ * const pinned = pinBrief(buildBrief(buildTask('plan', 'ops', 'Plan the release.')))
+ * const extended = extendBrief(pinned, { rules: ['Verify hashes before release.'] })
+ * extended.rules // ['Verify hashes before release.']
+ * extended.hash // undefined
+ * ```
+ */
+export function extendBrief(base: Brief, changes: BriefExtension): Brief {
+	const owned = snapshotBrief(base)
+	const captured = attempt(() => cloneJSONRecord(changes))
+	const guard: Guard<BriefExtension> = recordOf(
+		{
+			task: isTask,
+			authority: arrayOf(isReference),
+			manifest: isManifest,
+			outcomes: arrayOf(isOutcome),
+			rules: arrayOf(isLine),
+			invariants: arrayOf(isLine),
+			givens: arrayOf(isGiven),
+			examples: arrayOf(isExample),
+			assumptions: arrayOf(isLine),
+			citations: arrayOf(isCitation),
+			gaps: arrayOf(isGap),
+			risks: arrayOf(isRisk),
+			output: isOutput,
+			proofs: arrayOf(isProof),
+		},
+		true,
+	)
+	const patch: unknown = captured.success ? captured.value : undefined
+	if (!guard(patch)) {
+		throw new BriefError('INVALID', 'Brief extension failed the exact-record contract', {
+			field: 'changes',
+		})
+	}
+	const draft = buildBrief(patch.task ?? owned.task, {
+		authority: patch.authority ?? owned.authority,
+		manifest: patch.manifest ?? owned.manifest,
+		outcomes: patch.outcomes ?? owned.outcomes,
+		rules: patch.rules ?? owned.rules,
+		invariants: patch.invariants ?? owned.invariants,
+		givens: patch.givens ?? owned.givens,
+		examples: patch.examples ?? owned.examples,
+		assumptions: patch.assumptions ?? owned.assumptions,
+		citations: patch.citations ?? owned.citations,
+		gaps: patch.gaps ?? owned.gaps,
+		risks: patch.risks ?? owned.risks,
+		output: patch.output ?? owned.output,
+		proofs: patch.proofs ?? owned.proofs,
+	})
+	return snapshotBrief(draft)
 }

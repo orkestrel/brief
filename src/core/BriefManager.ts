@@ -5,17 +5,20 @@ import type {
 	BriefManagerEventMap,
 	BriefManagerInterface,
 	BriefManagerOptions,
+	BriefManagerSnapshot,
 	BriefRecord,
 } from './types.js'
 import { Emitter } from '@orkestrel/emitter'
 import {
 	attempt,
+	cloneJSONRecord,
 	defaultOption,
 	errorToMessage,
 	holds,
 	isArray,
 	isFunction,
 	isRecord,
+	isSafeInteger,
 	isString,
 	optionalOption,
 	optionFaultToError,
@@ -23,8 +26,9 @@ import {
 	resolveOptions,
 } from '@orkestrel/contract'
 import { snapshotBrief } from './cloners.js'
-import { BriefError } from './errors.js'
+import { BriefError, isBriefError } from './errors.js'
 import { briefToContent, briefToHash, briefToTrace } from './helpers.js'
+import { isBriefManagerSnapshot, isLine } from './validators.js'
 
 /**
  * Implements the self-owning, versioned and content-hashed brief registry.
@@ -48,13 +52,18 @@ import { briefToContent, briefToHash, briefToTrace } from './helpers.js'
 export class BriefManager implements BriefManagerInterface {
 	readonly #emitter: Emitter<BriefManagerEventMap>
 	readonly #records = new Map<string, BriefRecord>()
+	readonly #hashes = new Map<string, Map<string, BriefRecord>>()
 	#destroyed = false
 
 	constructor(options?: BriefManagerOptions) {
 		const resolved = resolveOptions(
 			options,
 			{
-				briefs: defaultOption((value): value is readonly Brief[] => isArray(value), []),
+				snapshot: optionalOption(isBriefManagerSnapshot),
+				briefs: defaultOption(
+					(value): value is readonly Brief[] => holds(() => isArray(value)),
+					[],
+				),
 				on: optionalOption((value): value is EmitterHooks<BriefManagerEventMap> =>
 					holds(() => isRecord(value)),
 				),
@@ -71,16 +80,40 @@ export class BriefManager implements BriefManagerInterface {
 				},
 			},
 		)
-		const seeds = resolved.briefs
-		// Seeding is ALL-OR-NOTHING. `add` throws INVALID for an off-contract or colliding
-		// entry, so seeding straight into the registry emitted `add` for earlier entries and
-		// then abandoned a constructor that never returns — hooks observing ids for an instance
-		// the caller does not have, and an emitter nothing can destroy. Validate every seed
-		// first, then build the emitter, then commit.
+		// Seeding is ALL-OR-NOTHING. Stage snapshot records and brief seeds before building
+		// `#emitter` so any hash/trace mismatch throws before emitting or leaking an unowned
+		// emitter. Snapshot entries hydrate silently without `add` events; `briefs` seeds emit.
 		const staged = new Map<string, BriefRecord>()
-		for (const entry of seeds) {
-			const record = this.#stage(entry, staged)
-			staged.set(record.id, record)
+		const restored = new Map<string, BriefRecord>()
+		if (resolved.snapshot !== undefined) {
+			const captured = attempt(() => cloneJSONRecord(resolved.snapshot))
+			if (!captured.success || !isBriefManagerSnapshot(captured.value)) {
+				throw new BriefError(
+					'INVALID',
+					'Brief manager snapshot carries data that cannot be read as one value',
+					{ field: 'snapshot' },
+				)
+			}
+			for (const entry of captured.value.records) {
+				const record = this.#stageSnapshot(entry)
+				restored.set(record.id, record)
+				staged.set(record.id, record)
+			}
+		}
+		const added = new Map<string, BriefRecord>()
+		const stagedBriefs = attempt(() => {
+			for (const entry of resolved.briefs) {
+				const record = this.#stage(entry, staged)
+				staged.set(record.id, record)
+				added.set(record.id, record)
+			}
+		})
+		if (!stagedBriefs.success) {
+			if (isBriefError(stagedBriefs.error)) throw stagedBriefs.error
+			throw new BriefError('INVALID', errorToMessage(stagedBriefs.error), {
+				field: 'briefs',
+				cause: stagedBriefs.error,
+			})
 		}
 		const emitterAttempt = attempt(
 			() =>
@@ -93,7 +126,11 @@ export class BriefManager implements BriefManagerInterface {
 			})
 		}
 		this.#emitter = emitterAttempt.value
-		for (const record of staged.values()) this.#commit(record)
+		for (const record of restored.values()) {
+			this.#records.set(record.id, record)
+			this.#index(record)
+		}
+		for (const record of added.values()) this.#commit(record)
 	}
 
 	get emitter(): EmitterInterface<BriefManagerEventMap> {
@@ -117,6 +154,27 @@ export class BriefManager implements BriefManagerInterface {
 	briefs(): readonly BriefRecord[] {
 		this.#refuseDestroyed()
 		return [...this.#records.values()]
+	}
+
+	locate(hash: string): readonly BriefRecord[] {
+		this.#refuseDestroyed()
+		return [...(this.#hashes.get(hash)?.values() ?? [])]
+	}
+
+	snapshot(): BriefManagerSnapshot {
+		this.#refuseDestroyed()
+		return Object.freeze({
+			records: Object.freeze(
+				[...this.#records.values()].map((record) =>
+					Object.freeze({
+						id: record.id,
+						brief: snapshotBrief(record.brief),
+						version: record.version,
+						hash: record.hash,
+					}),
+				),
+			),
+		})
 	}
 
 	add(brief: Brief, options?: RecordOptions): BriefRecord {
@@ -146,6 +204,7 @@ export class BriefManager implements BriefManagerInterface {
 		if (this.#destroyed) return
 		this.#destroyed = true
 		this.#records.clear()
+		this.#hashes.clear()
 		this.#emitter.emit('destroy')
 		this.#emitter.destroy()
 	}
@@ -161,10 +220,56 @@ export class BriefManager implements BriefManagerInterface {
 		against: ReadonlyMap<string, BriefRecord>,
 		options?: RecordOptions,
 	): BriefRecord {
+		const resolvedOptions = resolveOptions(
+			options,
+			{
+				id: optionalOption(isLine),
+			},
+			{
+				door: 'BriefManager.add',
+				refuse: (fault) => {
+					const detail = optionFaultToError(fault, 'BriefManager.add')
+					return new BriefError('INVALID', detail.message, {
+						faults: [fault],
+						...(detail.cause === undefined ? {} : { cause: detail.cause }),
+					})
+				},
+			},
+		)
 		// Snapshot first: a record whose brief still aliases the caller's arrays would let a
 		// later push change content this hash already described.
 		const owned = snapshotBrief(source)
 		const hash = briefToHash(owned)
+		this.#assertIdentity(owned, hash)
+		const id = resolvedOptions.id ?? hash
+		const previous = against.get(id)
+		return Object.freeze({
+			id,
+			brief: owned,
+			version: previous === undefined ? 1 : this.#version(previous, owned, hash),
+			hash,
+		})
+	}
+
+	#stageSnapshot(entry: BriefRecord): BriefRecord {
+		const owned = snapshotBrief(entry.brief)
+		const hash = briefToHash(owned)
+		if (entry.hash !== hash) {
+			throw new BriefError('INVALID', 'Snapshot record hash does not match brief content', {
+				field: 'hash',
+				hash: entry.hash,
+			})
+		}
+		this.#assertIdentity(owned, hash)
+		return Object.freeze({
+			id: entry.id,
+			brief: owned,
+			version: entry.version,
+			hash,
+		})
+	}
+
+	#assertIdentity(owned: Brief, hash: string): void {
 		// An inbound brief's own `hash` is shape-checked, not verified — that is what lets a
 		// pinned brief round-trip through JSON. So a record arriving with a hash that
 		// contradicts its content is refused HERE, at the identity boundary, rather than
@@ -186,21 +291,45 @@ export class BriefManager implements BriefManagerInterface {
 				trace: owned.trace,
 			})
 		}
-		const id = options?.id ?? hash
-		const previous = against.get(id)
-		return Object.freeze({
-			id,
-			brief: owned,
-			version: previous === undefined ? 1 : this.#version(previous, owned, hash),
-			hash,
-		})
 	}
 
 	// Register a staged record and announce it. Nothing here can throw, which is what makes
 	// seeding all-or-nothing after every entry has been staged.
 	#commit(record: BriefRecord): void {
+		const previous = this.#records.get(record.id)
+		const moved = previous !== undefined && previous.hash !== record.hash
+		if (moved) {
+			this.#unindex(previous)
+		}
 		this.#records.set(record.id, record)
+		this.#index(record, moved)
 		this.#emitter.emit('add', record.id)
+	}
+
+	#index(record: BriefRecord, repositioned = false): void {
+		const bucket = this.#hashes.get(record.hash)
+		if (bucket === undefined) {
+			const created = new Map<string, BriefRecord>()
+			created.set(record.id, record)
+			this.#hashes.set(record.hash, created)
+			return
+		}
+		if (!repositioned || bucket.has(record.id)) {
+			bucket.set(record.id, record)
+			return
+		}
+		const ordered = new Map<string, BriefRecord>()
+		for (const [id, entry] of this.#records) {
+			if (id === record.id || bucket.has(id)) ordered.set(id, entry)
+		}
+		this.#hashes.set(record.hash, ordered)
+	}
+
+	#unindex(record: BriefRecord): void {
+		const bucket = this.#hashes.get(record.hash)
+		if (bucket === undefined) return
+		bucket.delete(record.id)
+		if (bucket.size === 0) this.#hashes.delete(record.hash)
 	}
 
 	// The version a re-add earns, and the one place a digest collision is caught. The hash is
@@ -208,7 +337,15 @@ export class BriefManager implements BriefManagerInterface {
 	// "unchanged content" would silently replace the first and report version 1. Content is
 	// compared canonically, and only equal content is a version no-op.
 	#version(previous: BriefRecord, incoming: Brief, hash: string): number {
-		if (previous.hash !== hash) return previous.version + 1
+		if (previous.hash !== hash) {
+			const next = previous.version + 1
+			if (!isSafeInteger(next)) {
+				throw new BriefError('INVALID', 'Brief record version exceeds the maximum safe integer', {
+					field: 'version',
+				})
+			}
+			return next
+		}
 		// Compare exactly what the hash describes. `briefToHash` strips `trace` and `hash`
 		// first, so a draft and its own pinned form share a hash while their whole records
 		// differ — comparing whole records would report that as a collision.
@@ -222,7 +359,10 @@ export class BriefManager implements BriefManagerInterface {
 
 	// Deletes one record and emits only when a record was actually there.
 	#discard(id: string): boolean {
-		if (!this.#records.delete(id)) return false
+		const existing = this.#records.get(id)
+		if (existing === undefined) return false
+		this.#records.delete(id)
+		this.#unindex(existing)
 		this.#emitter.emit('remove', id)
 		return true
 	}

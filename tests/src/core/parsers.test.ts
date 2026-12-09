@@ -1,4 +1,11 @@
-import { assertBrief, isBrief, parseBrief, pinBrief } from '@src/core'
+import {
+	assertBrief,
+	createBriefManager,
+	isBrief,
+	parseBrief,
+	parseBriefManagerSnapshot,
+	pinBrief,
+} from '@src/core'
 import { attempt } from '@orkestrel/contract'
 import { describe, expect, it } from 'vitest'
 import { buildAdversarialValues, buildReadyBrief } from '../../setup.js'
@@ -113,5 +120,19 @@ describe('the intake pair', () => {
 		expect(assertBrief(source)).toBe(assertBrief(source))
 		expect(source.outcomes).toBe(source.outcomes)
 		expect(source.manifest.edit).toBe(source.manifest.edit)
+	})
+})
+
+describe('parseBriefManagerSnapshot', () => {
+	it('round-trips a captured snapshot and rejects malformed or invalid inputs', () => {
+		const registry = createBriefManager()
+		registry.add(buildReadyBrief(), { id: 'first' })
+		const snap = registry.snapshot()
+		registry.destroy()
+
+		const parsed = parseBriefManagerSnapshot(JSON.stringify(snap))
+		expect(parsed).toEqual(snap)
+		expect(parseBriefManagerSnapshot('not json')).toBeUndefined()
+		expect(parseBriefManagerSnapshot('{"records":[{"id":"x"}]}')).toBeUndefined()
 	})
 })

@@ -1,6 +1,6 @@
 {
 	"name": "@orkestrel/brief",
-	"version": "0.0.28",
+	"version": "0.0.29",
 	"description": "A synchronous, deterministic specification compiler: a rough request becomes a closed, content-hashed execution contract another agent can run, gated by a traceable reasoner and projected into every downstream artifact.",
 	"keywords": [
 		"agent",
@@ -81,7 +81,7 @@
 		"@microsoft/api-extractor": "^7.60.2",
 		"@orkestrel/guide": "^0.0.38",
 		"@orkestrel/probe": "^0.0.36",
-		"@orkestrel/scaffold": "^0.0.159",
+		"@orkestrel/scaffold": "^0.0.161",
 		"@orkestrel/test": "^0.0.57",
 		"@types/node": "^26.6.11",
 		"oxfmt": "^0.82.0",

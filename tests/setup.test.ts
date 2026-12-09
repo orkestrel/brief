@@ -445,7 +445,7 @@ describe('remaining brief setup helpers', () => {
 		const manager = createBriefManager()
 		manager.destroy()
 		const calls = collectDestroyedCalls(manager)
-		expect(calls).toHaveLength(5)
+		expect(calls).toHaveLength(7)
 		for (const call of calls) expect(call).toThrow('BriefManager has been destroyed')
 	})
 
