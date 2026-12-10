@@ -1915,8 +1915,10 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 			sym2: symB,
 		}
 		const foreignCompiler = createBriefCompiler({
-			interpret: buildDelegatingInterpret(real, (token, options) => ({
-				...real.interpret(token, options),
+			// `previous` is deliberately not forwarded: interpret 0.0.40 structured-clones it, and
+			// a function-valued entity cannot be cloned. This stub varies only the entity value.
+			interpret: buildDelegatingInterpret(real, (token) => ({
+				...real.interpret(token),
 				entities: [
 					{
 						name: 'callback',

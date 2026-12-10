@@ -80,6 +80,7 @@ export const INTERPRETATION_MEMBERS = Object.freeze([
 	'version',
 	'recipe',
 	'refusals',
+	'numbers',
 ] satisfies ReadonlyArray<keyof Interpretation>)
 
 /**
