@@ -41,10 +41,10 @@ import { isBriefManagerSnapshot, isLine } from './validators.js'
  *
  * @example
  * ```ts
- * import { BriefManager, buildBrief, buildTask } from '@orkestrel/brief'
+ * import { BriefManager, buildBrief, buildDirective } from '@orkestrel/brief'
  *
  * const briefs = new BriefManager()
- * const record = briefs.add(buildBrief(buildTask('document', 'writing', 'Write the brief guide.')))
+ * const record = briefs.add(buildBrief(buildDirective('document', 'writing', 'Write the brief guide.')))
  * record.id === record.hash // true
  * briefs.destroy()
  * ```

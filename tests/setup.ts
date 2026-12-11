@@ -5,12 +5,14 @@ import {
 	citationShape,
 	createBriefCompiler,
 	createBriefManager,
+	directiveShape,
 	exampleShape,
 	findUnmetRules,
 	gapShape,
 	givenShape,
 	isBrief,
 	isCitation,
+	isDirective,
 	isExample,
 	isGap,
 	isGiven,
@@ -20,14 +22,12 @@ import {
 	isProof,
 	isReference,
 	isRisk,
-	isTask,
 	manifestShape,
 	outcomeShape,
 	outputShape,
 	proofShape,
 	referenceShape,
 	riskShape,
-	taskShape,
 	textShape,
 	lineShape,
 	isText,
@@ -39,8 +39,8 @@ import type {
 	BriefErrorCode,
 	BriefInput,
 	BriefManagerInterface,
+	Directive,
 	Manifest,
-	Task,
 	Outcome,
 	Reference,
 } from '@src/core'
@@ -67,11 +67,11 @@ import type {
 } from '@orkestrel/reason'
 import {
 	buildBrief,
+	buildDirective,
 	buildManifest,
 	buildOutcome,
 	buildProof,
 	buildReference,
-	buildTask,
 	isBriefError,
 } from '@src/core'
 import { createInterpret } from '@orkestrel/interpret'
@@ -100,9 +100,9 @@ export const CAPTURED_RULE: RuleResult = Object.freeze({
 	premises: Object.freeze(['unmet'] as const),
 })
 
-/** Returns the canonical valid task every fixture builds on. */
-export function buildReadyTask(): Task {
-	return buildTask('refactor', 'code', 'Refactor useForm to native browser form APIs.')
+/** Returns the canonical valid directive every fixture builds on. */
+export function buildReadyDirective(): Directive {
+	return buildDirective('refactor', 'code', 'Refactor useForm to native browser form APIs.')
 }
 
 /** Returns a manifest whose partitions are populated and disjoint. */
@@ -119,8 +119,8 @@ export function buildReadyManifest(): Manifest {
  * Returns a gate-passing brief: one sentence, a required outcome, a proof, disjoint partitions.
  * Override any section to build the near-miss a specific assertion needs.
  */
-export function buildReadyBrief(overrides?: Partial<Omit<Brief, 'task'>>): Brief {
-	return buildBrief(buildReadyTask(), {
+export function buildReadyBrief(overrides?: Partial<Omit<Brief, 'directive'>>): Brief {
+	return buildBrief(buildReadyDirective(), {
 		manifest: buildReadyManifest(),
 		outcomes: [buildOutcome(1, 'useForm uses native FormData with no behavior change')],
 		proofs: [buildProof('type-check and lint pass', 'npm run check')],
@@ -128,10 +128,10 @@ export function buildReadyBrief(overrides?: Partial<Omit<Brief, 'task'>>): Brief
 	})
 }
 
-/** Returns a `BriefInput` the gate passes: a task, a disjoint manifest, one outcome, one proof. */
+/** Returns a `BriefInput` the gate passes: a directive, a disjoint manifest, one outcome, one proof. */
 export function buildReadyInput(): BriefInput {
 	return {
-		task: buildReadyTask(),
+		directive: buildReadyDirective(),
 		manifest: buildReadyManifest(),
 		outcomes: [buildOutcome(1, 'useForm uses native FormData with no behavior change')],
 		proofs: [buildProof('type-check and lint pass', 'npm run check')],
@@ -845,7 +845,7 @@ export function buildCapturePrototype(reads: BriefReadCounter): object {
 /** Builds an input whose own enumerable outcomes change after its initial read. */
 export function buildChangingInput(reads: BriefReadCounter): BriefInput {
 	return {
-		task: buildReadyTask(),
+		directive: buildReadyDirective(),
 		proofs: [buildProof('x', 'npm test')],
 		get outcomes(): readonly Outcome[] {
 			return reads.next() === 1
@@ -858,7 +858,7 @@ export function buildChangingInput(reads: BriefReadCounter): BriefInput {
 /** Builds an input whose own enumerable text accessor throws. */
 export function buildUnreadableInput(): BriefInput {
 	return {
-		task: buildReadyTask(),
+		directive: buildReadyDirective(),
 		proofs: [buildProof('x', 'npm test')],
 		outcomes: [buildOutcome(1, 'x')],
 		get text(): string {
@@ -908,7 +908,9 @@ export function buildThrowingConversion(): unknown {
 
 /** Builds a brief from the known hash-collision corpus. */
 export function buildCollisionBrief(statement: string): Brief {
-	return buildBrief(buildTask('plan', 'ops', statement), { proofs: [buildProof('x', 'npm test')] })
+	return buildBrief(buildDirective('plan', 'ops', statement), {
+		proofs: [buildProof('x', 'npm test')],
+	})
 }
 
 /** Collects every manager operation that teardown must refuse. */
@@ -941,9 +943,9 @@ export function buildForeignReadings(): readonly unknown[] {
 
 export const BRIEF_SECTION_CASES = [
 	{
-		name: 'task',
-		shape: taskShape,
-		guard: isTask,
+		name: 'directive',
+		shape: directiveShape,
+		guard: isDirective,
 		accepted: { operation: 'refactor', domain: 'code', statement: 'Refactor useForm.' },
 		refused: { operation: 'improve', domain: 'code', statement: 'Refactor useForm.' },
 	},
@@ -1118,7 +1120,7 @@ export function buildReadinessSubjectBrief(subject: MatrixSubject): Brief {
 		subject.outcomes === 0
 			? []
 			: [buildOutcome(1, 'useForm uses native FormData', subject.required === 1)]
-	return buildBrief(buildTask('refactor', 'code', statement), {
+	return buildBrief(buildDirective('refactor', 'code', statement), {
 		authority: subject.ungranted === 1 ? [authorityRef] : [],
 		manifest,
 		outcomes,
@@ -1168,7 +1170,7 @@ export function observeReadinessSubject(subject: MatrixSubject): MatrixCase {
 	const compiler = createBriefCompiler(reason === undefined ? undefined : { reason })
 	try {
 		const briefing = compiler.compile({
-			task: draft.task,
+			directive: draft.directive,
 			authority: draft.authority,
 			manifest: draft.manifest,
 			outcomes: draft.outcomes,

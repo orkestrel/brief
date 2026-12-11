@@ -2,17 +2,17 @@ import {
 	briefShape,
 	createBriefCompiler,
 	createBriefContract,
+	directiveShape,
 	exampleShape,
 	givenShape,
 	isBrief,
+	isDirective,
 	isExample,
 	isGiven,
 	isReference,
-	isTask,
 	parseBrief,
 	referenceShape,
 	snapshotBrief,
-	taskShape,
 } from '@src/core'
 import { createContract, seededRandom } from '@orkestrel/contract'
 import { describe, expect, it } from 'vitest'
@@ -70,9 +70,9 @@ const MULTILINE: Readonly<Record<string, readonly string[]>> = { example: ['inpu
 // `gapShape.candidates` to a multiline string leaves this sweep green. Those fields are
 // proved by their own row's guard tests, not here.
 const SINGLE_LINE_FIELDS: readonly string[] = [
-	'task.operation',
-	'task.domain',
-	'task.statement',
+	'directive.operation',
+	'directive.domain',
+	'directive.statement',
 	'reference.path',
 	'reference.note',
 	'outcome.text',
@@ -158,7 +158,7 @@ describe('line terminators across both mechanisms', () => {
 describe('shape and guard lockstep', () => {
 	it('pairs every section shape with its guard', () => {
 		expect(PAIRS.map((pair) => pair.name)).toStrictEqual([
-			'task',
+			'directive',
 			'reference',
 			'manifest',
 			'outcome',
@@ -187,11 +187,11 @@ describe('shape and guard lockstep', () => {
 	// The control: a value the shape family accepts and the guard family must not, proving
 	// the earlier comparison can report a disagreement rather than only ever agreeing.
 	it('reports a disagreement when the two mechanisms are given different vocabularies', () => {
-		const drifted = createContract(taskShape)
+		const drifted = createContract(directiveShape)
 		expect(drifted.is({ operation: 'refactor', domain: 'code', statement: 'x' })).toBe(true)
-		expect(isTask({ operation: 'refactor', domain: 'data', statement: 'x' })).toBe(true)
+		expect(isDirective({ operation: 'refactor', domain: 'data', statement: 'x' })).toBe(true)
 		expect(drifted.is({ operation: 'refactor', domain: 'ux', statement: 'x' })).toBe(false)
-		expect(isTask({ operation: 'refactor', domain: 'ux', statement: 'x' })).toBe(false)
+		expect(isDirective({ operation: 'refactor', domain: 'ux', statement: 'x' })).toBe(false)
 	})
 })
 
@@ -211,6 +211,7 @@ describe('briefShape', () => {
 			'assumptions',
 			'authority',
 			'citations',
+			'directive',
 			'examples',
 			'gaps',
 			'givens',
@@ -222,7 +223,6 @@ describe('briefShape', () => {
 			'proofs',
 			'risks',
 			'rules',
-			'task',
 			'trace',
 		])
 		expect(schema.required).toContain('proofs')

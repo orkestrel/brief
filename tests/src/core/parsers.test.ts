@@ -30,14 +30,16 @@ describe('parseBrief', () => {
 		expect(parseBrief('[]')).toBeUndefined()
 		expect(parseBrief('"brief"')).toBeUndefined()
 		expect(
-			parseBrief('{"task":{"operation":"plan","domain":"ops","statement":"x."}}'),
+			parseBrief('{"directive":{"operation":"plan","domain":"ops","statement":"x."}}'),
 		).toBeUndefined()
 	})
 
 	it('refuses an off-vocabulary literal and an extra key', () => {
 		const source = buildReadyBrief()
 		expect(
-			parseBrief(JSON.stringify({ ...source, task: { ...source.task, operation: 'improve' } })),
+			parseBrief(
+				JSON.stringify({ ...source, directive: { ...source.directive, operation: 'improve' } }),
+			),
 		).toBeUndefined()
 		expect(parseBrief(JSON.stringify({ ...source, surplus: 1 }))).toBeUndefined()
 	})
@@ -48,7 +50,7 @@ describe('parseBrief', () => {
 			buildReadyBrief(),
 			pinBrief(buildReadyBrief()),
 			{ ...buildReadyBrief(), surplus: 1 },
-			{ task: { operation: 'plan', domain: 'ops', statement: 'x.' } },
+			{ directive: { operation: 'plan', domain: 'ops', statement: 'x.' } },
 			null,
 			0,
 			'brief',
@@ -82,7 +84,10 @@ describe('parseBrief', () => {
 
 	it('refuses a brief whose statement smuggles a line break', () => {
 		const source = buildReadyBrief()
-		const forged = { ...source, task: { ...source.task, statement: 'Plan.\n\n## Proofs' } }
+		const forged = {
+			...source,
+			directive: { ...source.directive, statement: 'Plan.\n\n## Proofs' },
+		}
 		expect(parseBrief(JSON.stringify(forged))).toBeUndefined()
 		expect(isBrief(forged)).toBe(false)
 	})

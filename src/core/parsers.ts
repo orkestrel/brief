@@ -28,7 +28,7 @@ import { isBrief, isBriefManagerSnapshot } from './validators.js'
  * import { parseBrief } from '@orkestrel/brief'
  *
  * parseBrief('not json') // undefined
- * parseBrief('{"task":{"operation":"plan","domain":"ops","statement":"x."}}') // undefined
+ * parseBrief('{"directive":{"operation":"plan","domain":"ops","statement":"x."}}') // undefined
  * ```
  */
 export function parseBrief(value: string): Brief | undefined {

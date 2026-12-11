@@ -12,7 +12,7 @@ describe('createBriefCompiler', () => {
 		compiler.destroy()
 	})
 
-	it('drives deriveTask through the supplied vocabularies only', () => {
+	it('drives deriveDirective through the supplied vocabularies only', () => {
 		const compiler = createBriefCompiler({ actions: {}, domains: {} })
 		expect(compiler.compile({ proofs: [] }).failures[0]?.code).toBe('DRAFT_FAILED')
 		compiler.destroy()

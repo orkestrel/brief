@@ -3,11 +3,11 @@ import {
 	briefToDispatch,
 	briefToGoal,
 	briefToMarkdown,
+	buildDirective,
 	buildGap,
 	buildOutcome,
 	buildOutput,
 	buildProof,
-	buildTask,
 	createBriefManager,
 	createBriefCompiler,
 	parseBrief,
@@ -69,7 +69,7 @@ describe('the blocked brief and its answer', () => {
 	it('refuses to emit, then emits after the blocking gap is answered', () => {
 		const compiler = createBriefCompiler()
 		const shared: BriefInput = {
-			task: buildTask('refactor', 'code', 'Refactor the session store.'),
+			directive: buildDirective('refactor', 'code', 'Refactor the session store.'),
 			outcomes: [buildOutcome(1, 'the store implements the async seam')],
 			proofs: [buildProof('checks pass', 'npm run check')],
 		}
@@ -95,7 +95,7 @@ describe('the blocked brief and its answer', () => {
 	it('keeps an open gap runnable and reports the missing assumption as a warning', () => {
 		const compiler = createBriefCompiler()
 		const shared: BriefInput = {
-			task: { operation: 'plan', domain: 'ops', statement: 'Plan the release.' },
+			directive: { operation: 'plan', domain: 'ops', statement: 'Plan the release.' },
 			outcomes: [buildOutcome(1, 'the plan lands')],
 			gaps: [buildGap('rules', 'Keep the wording?')],
 			proofs: [buildProof('checks pass', 'npm run check')],

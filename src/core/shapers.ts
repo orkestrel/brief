@@ -10,10 +10,10 @@ import {
 	stringShape,
 } from '@orkestrel/contract'
 import {
+	DIRECTIVE_DOMAINS,
+	DIRECTIVE_OPERATIONS,
 	OUTPUT_FORMATS,
 	RISK_SEVERITIES,
-	TASK_DOMAINS,
-	TASK_OPERATIONS,
 	SINGLE_LINE_PATTERN,
 } from './constants.js'
 
@@ -24,20 +24,20 @@ export const textShape: StringShape = stringShape({ pattern: SINGLE_LINE_PATTERN
 export const lineShape: StringShape = stringShape({ min: 1, pattern: SINGLE_LINE_PATTERN })
 
 /**
- * Describes the `Task` shape — closed operation and domain vocabularies plus a non-empty
+ * Describes the `Directive` shape — closed operation and domain vocabularies plus a non-empty
  * statement.
  *
  * @remarks
- * `literalShape(TASK_OPERATIONS)` and `literalShape(TASK_DOMAINS)` compile the same tuples the
+ * `literalShape(DIRECTIVE_OPERATIONS)` and `literalShape(DIRECTIVE_DOMAINS)` compile the same tuples the
  * guards read, and `statement` carries `min: 1`.
  */
-export const taskShape = objectShape(
+export const directiveShape = objectShape(
 	{
-		operation: literalShape(TASK_OPERATIONS),
-		domain: literalShape(TASK_DOMAINS),
+		operation: literalShape(DIRECTIVE_OPERATIONS),
+		domain: literalShape(DIRECTIVE_DOMAINS),
 		statement: lineShape,
 	},
-	{ description: 'What the brief asks for, in one imperative sentence.' },
+	{ description: 'What the brief directs, in one imperative sentence.' },
 )
 
 /** Describes the `Reference` shape — a path and the note that justifies listing it. */
@@ -162,7 +162,7 @@ export const proofShape = objectShape(
  */
 export const briefShape = objectShape(
 	{
-		task: taskShape,
+		directive: directiveShape,
 		authority: arrayShape(referenceShape),
 		manifest: manifestShape,
 		outcomes: arrayShape(outcomeShape),

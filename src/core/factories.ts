@@ -15,7 +15,7 @@ import { briefShape } from './shapers.js'
  *
  * @remarks
  * With no engines supplied the compiler wires its own: a default `createInterpret()`
- * (empty vocabularies, so `options.actions` / `options.domains` drive `deriveTask`) and a
+ * (empty vocabularies, so `options.actions` / `options.domains` drive `deriveDirective`) and a
  * `createReason` carrying one `LogicalReasoner` for the gate. Pass your own to share
  * instances or observe their emitters — the compiler destroys ONLY what it created.
  *
@@ -28,16 +28,16 @@ import { briefShape } from './shapers.js'
  * import {
  * 	briefToGoal,
  * 	briefToMarkdown,
+ * 	buildDirective,
  * 	buildOutcome,
  * 	buildProof,
- * 	buildTask,
  * 	createBriefCompiler,
  * } from '@orkestrel/brief'
  *
  * const compiler = createBriefCompiler()
  *
  * const briefing = compiler.compile({
- * 	task: buildTask('refactor', 'code', 'Refactor useForm to native browser form APIs.'),
+ * 	directive: buildDirective('refactor', 'code', 'Refactor useForm to native browser form APIs.'),
  * 	authority: [{ path: 'AGENTS.md', note: 'project law; wins every conflict' }],
  * 	manifest: {
  * 		read: [

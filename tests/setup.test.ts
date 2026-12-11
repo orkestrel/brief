@@ -37,9 +37,9 @@ import {
 	buildReadinessCases,
 	buildReadinessSubjectBrief,
 	buildReadyBrief,
+	buildReadyDirective,
 	buildReadyInput,
 	buildReadyManifest,
-	buildReadyTask,
 	buildReasonerForVerdict,
 	buildReferenceGetter,
 	buildShiftingInterpret,
@@ -62,12 +62,12 @@ import {
 // consuming suite (tests/src/core/**, tests/policy.test.ts, tests/config.test.ts) relies on,
 // never production behavior the fixtures merely pass through to a real engine.
 
-describe('task and manifest fixtures', () => {
-	it('`buildReadyTask` returns the fixed refactor task the suites key their assertions on', () => {
-		const task = buildReadyTask()
-		expect(task.operation).toBe('refactor')
-		expect(task.domain).toBe('code')
-		expect(task.statement).toBe('Refactor useForm to native browser form APIs.')
+describe('directive and manifest fixtures', () => {
+	it('`buildReadyDirective` returns the fixed refactor directive the suites key their assertions on', () => {
+		const directive = buildReadyDirective()
+		expect(directive.operation).toBe('refactor')
+		expect(directive.domain).toBe('code')
+		expect(directive.statement).toBe('Refactor useForm to native browser form APIs.')
 	})
 
 	it('`buildReadyManifest` returns four disjoint, populated partitions', () => {
@@ -89,9 +89,9 @@ describe('task and manifest fixtures', () => {
 })
 
 describe('buildReadyBrief and buildReadyInput', () => {
-	it('`buildReadyBrief` composes a gate-passing brief from buildReadyTask and buildReadyManifest', () => {
+	it('`buildReadyBrief` composes a gate-passing brief from buildReadyDirective and buildReadyManifest', () => {
 		const built = buildReadyBrief()
-		expect(built.task).toEqual(buildReadyTask())
+		expect(built.directive).toEqual(buildReadyDirective())
 		expect(built.manifest).toEqual(buildReadyManifest())
 		expect(built.outcomes).toHaveLength(1)
 		expect(built.proofs).toHaveLength(1)
@@ -106,10 +106,10 @@ describe('buildReadyBrief and buildReadyInput', () => {
 		expect(built.proofs).toEqual(buildReadyBrief().proofs)
 	})
 
-	it('`buildReadyInput` carries the same task, manifest, outcomes, and proofs as buildReadyBrief', () => {
+	it('`buildReadyInput` carries the same directive, manifest, outcomes, and proofs as buildReadyBrief', () => {
 		const input = buildReadyInput()
 		const built = buildReadyBrief()
-		expect(input.task).toEqual(built.task)
+		expect(input.directive).toEqual(built.directive)
 		expect(input.manifest).toEqual(built.manifest)
 		expect(input.outcomes).toEqual(built.outcomes)
 		expect(input.proofs).toEqual(built.proofs)
@@ -289,9 +289,9 @@ describe('buildAdversarialValues', () => {
 
 describe('readBriefCode and readErrorContext', () => {
 	it('reads the code and context from a real BriefError', () => {
-		const error = new BriefError('INVALID', 'broke the contract', { field: 'task' })
+		const error = new BriefError('INVALID', 'broke the contract', { field: 'directive' })
 		expect(readBriefCode(error)).toBe('INVALID')
-		expect(readErrorContext(error)).toEqual({ field: 'task' })
+		expect(readErrorContext(error)).toEqual({ field: 'directive' })
 	})
 
 	it('returns undefined for a value that is not a BriefError', () => {
@@ -435,10 +435,10 @@ describe('remaining brief setup helpers', () => {
 	})
 
 	it('`buildCollisionBrief` constructs colliding content hashes for distinct statements', () => {
-		const first = buildCollisionBrief('Plan release 42vu.')
-		const second = buildCollisionBrief('Plan release fuea.')
+		const first = buildCollisionBrief('Plan release lvlf.')
+		const second = buildCollisionBrief('Plan release 4pdh.')
 		expect(briefToHash(first)).toBe(briefToHash(second))
-		expect(first.task.statement).not.toBe(second.task.statement)
+		expect(first.directive.statement).not.toBe(second.directive.statement)
 	})
 
 	it('`collectDestroyedCalls` collects every manager operation that throws after destroy', () => {

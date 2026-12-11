@@ -29,14 +29,14 @@ import {
 	createBriefCompiler,
 	briefToGoal,
 	briefToMarkdown,
+	buildDirective,
 	buildOutcome,
 	buildProof,
-	buildTask,
 } from '@orkestrel/brief'
 
 const compiler = createBriefCompiler()
 const briefing = compiler.compile({
-	task: buildTask('refactor', 'code', 'Refactor useForm to native browser form APIs.'),
+	directive: buildDirective('refactor', 'code', 'Refactor useForm to native browser form APIs.'),
 	outcomes: [buildOutcome(1, 'useForm uses native FormData with no behavior change')],
 	proofs: [buildProof('type-check and lint pass', 'npm run check')],
 })

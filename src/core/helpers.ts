@@ -5,6 +5,9 @@ import type {
 	Brief,
 	BriefExtension,
 	Citation,
+	Directive,
+	DirectiveDomain,
+	DirectiveOperation,
 	Dispatch,
 	Example,
 	Gap,
@@ -17,9 +20,6 @@ import type {
 	Reference,
 	Risk,
 	RiskSeverity,
-	Task,
-	TaskDomain,
-	TaskOperation,
 } from './types.js'
 import {
 	arrayOf,
@@ -43,6 +43,9 @@ import { BLANK_PATTERN, DEFAULT_BRIEF_TURNS, GATE_ID, LINE_BREAK_PATTERN } from 
 import {
 	isBrief,
 	isCitation,
+	isDirective,
+	isDirectiveDomain,
+	isDirectiveOperation,
 	isExample,
 	isGap,
 	isGiven,
@@ -53,27 +56,28 @@ import {
 	isProof,
 	isReference,
 	isRisk,
-	isTask,
-	isTaskDomain,
-	isTaskOperation,
 } from './validators.js'
 
 /**
- * Assembles a `Task` from an operation, a domain, and a statement.
+ * Assembles a `Directive` from an operation, a domain, and a statement.
  *
- * @param operation - What the brief asks for, from the closed operation vocabulary.
+ * @param operation - What the brief directs, from the closed operation vocabulary.
  * @param domain - The subject matter, from the closed domain vocabulary.
  * @param statement - One imperative sentence naming the object of the work.
- * @returns A fresh `Task`.
+ * @returns A fresh `Directive`.
  *
  * @example
  * ```ts
- * import { buildTask } from '@orkestrel/brief'
+ * import { buildDirective } from '@orkestrel/brief'
  *
- * buildTask('refactor', 'code', 'Refactor useForm to native browser form APIs.')
+ * buildDirective('refactor', 'code', 'Refactor useForm to native browser form APIs.')
  * ```
  */
-export function buildTask(operation: TaskOperation, domain: TaskDomain, statement: string): Task {
+export function buildDirective(
+	operation: DirectiveOperation,
+	domain: DirectiveDomain,
+	statement: string,
+): Directive {
 	return { operation, domain, statement }
 }
 
@@ -300,9 +304,9 @@ export function buildProof(text: string, command: string): Proof {
 }
 
 /**
- * Assembles a `Brief` from a `Task` plus section overrides.
+ * Assembles a `Brief` from a `Directive` plus section overrides.
  *
- * @param subject - The task the brief is about.
+ * @param subject - The directive the brief is about.
  * @param overrides - Any sections to fill; `trace` / `hash` stay OMITTED so `pinBrief` can
  *   fill them. Default: `[]` for every absent collection and `buildOutput('markdown')` for
  *   `output`.
@@ -310,20 +314,20 @@ export function buildProof(text: string, command: string): Proof {
  *
  * @example
  * ```ts
- * import { buildBrief, buildOutcome, buildProof, buildTask } from '@orkestrel/brief'
+ * import { buildBrief, buildDirective, buildOutcome, buildProof } from '@orkestrel/brief'
  *
- * buildBrief(buildTask('audit', 'code', 'Audit the barrel for undocumented exports.'), {
+ * buildBrief(buildDirective('audit', 'code', 'Audit the barrel for undocumented exports.'), {
  * 	outcomes: [buildOutcome(1, 'every export appears in the guide')],
  * 	proofs: [buildProof('parity passes', 'npm run test:guides')],
  * })
  * ```
  */
 export function buildBrief(
-	subject: Task,
-	overrides?: Partial<Omit<Brief, 'task' | 'trace' | 'hash'>>,
+	subject: Directive,
+	overrides?: Partial<Omit<Brief, 'directive' | 'trace' | 'hash'>>,
 ): Brief {
 	return {
-		task: subject,
+		directive: subject,
 		authority: overrides?.authority ?? [],
 		manifest: overrides?.manifest ?? buildManifest(),
 		outcomes: overrides?.outcomes ?? [],
@@ -435,11 +439,17 @@ export function buildGateDefinition(): LogicalDefinition {
  *
  * @example
  * ```ts
- * import { buildBrief, buildOutcome, buildProof, buildTask, findUnmetRules } from '@orkestrel/brief'
+ * import {
+ * 	buildBrief,
+ * 	buildDirective,
+ * 	buildOutcome,
+ * 	buildProof,
+ * 	findUnmetRules,
+ * } from '@orkestrel/brief'
  *
- * findUnmetRules(buildBrief(buildTask('plan', 'ops', 'Plan the release.'))) // ['aimed', 'proven']
+ * findUnmetRules(buildBrief(buildDirective('plan', 'ops', 'Plan the release.'))) // ['aimed', 'proven']
  * findUnmetRules(
- * 	buildBrief(buildTask('plan', 'ops', 'Plan the release.'), {
+ * 	buildBrief(buildDirective('plan', 'ops', 'Plan the release.'), {
  * 		outcomes: [buildOutcome(1, 'shipped')],
  * 		proofs: [buildProof('x', 'npm test')],
  * 	}),
@@ -457,7 +467,7 @@ export function findUnmetRules(source: Brief): readonly string[] {
 	if (source.proofs.length === 0) unready.push('proven')
 	if (findManifestOverlaps(source).length !== 0) unready.push('disjoint')
 	if (findUngrantedAuthority(source).length !== 0) unready.push('granted')
-	if (countSentences(source.task.statement) !== 1) unready.push('single')
+	if (countSentences(source.directive.statement) !== 1) unready.push('single')
 	return unready
 }
 
@@ -516,9 +526,9 @@ export function countSentences(statement: string): number {
  *
  * @example
  * ```ts
- * import { buildBrief, buildGap, buildTask, findBlockingGaps } from '@orkestrel/brief'
+ * import { buildBrief, buildDirective, buildGap, findBlockingGaps } from '@orkestrel/brief'
  *
- * const draft = buildBrief(buildTask('plan', 'ops', 'Plan the release.'), {
+ * const draft = buildBrief(buildDirective('plan', 'ops', 'Plan the release.'), {
  * 	gaps: [buildGap('output', 'Diff or files?', { blocking: true })],
  * })
  * findBlockingGaps(draft).length // 1
@@ -553,13 +563,13 @@ export function findBlockingGaps(source: Brief): readonly Gap[] {
  * ```ts
  * import {
  * 	buildBrief,
+ * 	buildDirective,
  * 	buildManifest,
  * 	buildReference,
- * 	buildTask,
  * 	findUngrantedAuthority,
  * } from '@orkestrel/brief'
  *
- * const draft = buildBrief(buildTask('debug', 'code', 'Fix the leak.'), {
+ * const draft = buildBrief(buildDirective('debug', 'code', 'Fix the leak.'), {
  * 	authority: [buildReference('AGENTS.md', 'project law')],
  * 	manifest: buildManifest(),
  * })
@@ -597,13 +607,13 @@ export function findUngrantedAuthority(source: Brief): readonly string[] {
  * ```ts
  * import {
  * 	buildBrief,
+ * 	buildDirective,
  * 	buildManifest,
  * 	buildReference,
- * 	buildTask,
  * 	findManifestOverlaps,
  * } from '@orkestrel/brief'
  *
- * const draft = buildBrief(buildTask('debug', 'code', 'Fix the leak.'), {
+ * const draft = buildBrief(buildDirective('debug', 'code', 'Fix the leak.'), {
  * 	manifest: buildManifest({
  * 		edit: [buildReference('src/core/BriefCompiler.ts', 'the leaking pipeline')],
  * 		locked: [buildReference('src/core/BriefCompiler.ts', 'the published contract')],
@@ -639,9 +649,9 @@ export function findManifestOverlaps(source: Brief): readonly string[] {
  *
  * @example
  * ```ts
- * import { buildBrief, buildGap, buildTask, findUnpairedGaps } from '@orkestrel/brief'
+ * import { buildBrief, buildDirective, buildGap, findUnpairedGaps } from '@orkestrel/brief'
  *
- * const draft = buildBrief(buildTask('plan', 'ops', 'Plan the release.'), {
+ * const draft = buildBrief(buildDirective('plan', 'ops', 'Plan the release.'), {
  * 	gaps: [buildGap('rules', 'Keep the wording?'), buildGap('output', 'Diff or files?')],
  * 	assumptions: ['Wording is preserved.'],
  * })
@@ -656,21 +666,21 @@ export function findUnpairedGaps(source: Brief): readonly Gap[] {
  * Projects a brief into the reasons `Subject` of readiness measures the gate reads.
  *
  * @param source - The brief to measure.
- * @returns A flat record of counts plus the task's vocabulary values.
+ * @returns A flat record of counts plus the directive's vocabulary values.
  *
  * @example
  * ```ts
- * import { briefToSubject, buildBrief, buildProof, buildTask } from '@orkestrel/brief'
+ * import { briefToSubject, buildBrief, buildDirective, buildProof } from '@orkestrel/brief'
  *
- * briefToSubject(buildBrief(buildTask('test', 'code', 'Cover the gate.'), { proofs: [buildProof('x', 'y')] }))
+ * briefToSubject(buildBrief(buildDirective('test', 'code', 'Cover the gate.'), { proofs: [buildProof('x', 'y')] }))
  * // { operation: 'test', domain: 'code', sentences: 1, proofs: 1, … }
  * ```
  */
 export function briefToSubject(source: Brief): Subject {
 	return {
-		operation: source.task.operation,
-		domain: source.task.domain,
-		sentences: countSentences(source.task.statement),
+		operation: source.directive.operation,
+		domain: source.directive.domain,
+		sentences: countSentences(source.directive.statement),
 		authority: source.authority.length,
 		gaps: source.gaps.length,
 		blocking: findBlockingGaps(source).length,
@@ -704,11 +714,11 @@ export function briefToSubject(source: Brief): Subject {
  *
  * @example
  * ```ts
- * import { buildBrief, buildProof, buildTask, validateBrief } from '@orkestrel/brief'
+ * import { buildBrief, buildDirective, buildProof, validateBrief } from '@orkestrel/brief'
  *
- * validateBrief(buildBrief(buildTask('plan', 'ops', 'Plan the release.'))) // valid: false — no proofs
+ * validateBrief(buildBrief(buildDirective('plan', 'ops', 'Plan the release.'))) // valid: false — no proofs
  * validateBrief(
- * 	buildBrief(buildTask('plan', 'ops', 'Plan the release.'), { proofs: [buildProof('ok', 'npm test')] }),
+ * 	buildBrief(buildDirective('plan', 'ops', 'Plan the release.'), { proofs: [buildProof('ok', 'npm test')] }),
  * ) // valid: true
  * ```
  */
@@ -727,7 +737,7 @@ export function validateBrief(source: Brief): ReasonValidationResult {
 	if (source.proofs.length === 0) {
 		errors.push('Brief records no proof — nothing can settle "done"')
 	}
-	const sentences = countSentences(source.task.statement)
+	const sentences = countSentences(source.directive.statement)
 	if (sentences !== 1) {
 		errors.push(
 			`Statement holds ${String(sentences)} sentences — a compound statement is two briefs`,
@@ -775,9 +785,9 @@ export function validateBrief(source: Brief): ReasonValidationResult {
  *
  * @example
  * ```ts
- * import { briefToHash, buildBrief, buildTask, pinBrief } from '@orkestrel/brief'
+ * import { briefToHash, buildBrief, buildDirective, pinBrief } from '@orkestrel/brief'
  *
- * const draft = buildBrief(buildTask('plan', 'ops', 'Plan the release.'))
+ * const draft = buildBrief(buildDirective('plan', 'ops', 'Plan the release.'))
  * briefToHash(draft) === briefToHash(pinBrief(draft)) // true — pinning does not move it
  * ```
  */
@@ -798,9 +808,9 @@ export function briefToHash(source: Brief): string {
  *
  * @example
  * ```ts
- * import { briefToContent, buildBrief, buildTask, pinBrief } from '@orkestrel/brief'
+ * import { briefToContent, buildBrief, buildDirective, pinBrief } from '@orkestrel/brief'
  *
- * const draft = buildBrief(buildTask('plan', 'ops', 'Plan the release.'))
+ * const draft = buildBrief(buildDirective('plan', 'ops', 'Plan the release.'))
  * briefToContent(draft) === briefToContent(pinBrief(draft)) // true — pinning adds no content
  * ```
  */
@@ -888,10 +898,10 @@ export function freezeBranch<T>(value: T, seen: WeakSet<object>): T {
  *
  * @example
  * ```ts
- * import { assertBrief, buildBrief, buildProof, buildTask } from '@orkestrel/brief'
+ * import { assertBrief, buildBrief, buildDirective, buildProof } from '@orkestrel/brief'
  *
- * assertBrief(buildBrief(buildTask('plan', 'ops', 'Plan the release.'), { proofs: [buildProof('x', 'y')] }))
- * assertBrief({ task: { operation: 'plan', domain: 'ops', statement: 'x.' } }) // throws INVALID
+ * assertBrief(buildBrief(buildDirective('plan', 'ops', 'Plan the release.'), { proofs: [buildProof('x', 'y')] }))
+ * assertBrief({ directive: { operation: 'plan', domain: 'ops', statement: 'x.' } }) // throws INVALID
  * ```
  */
 export function assertBrief(value: unknown): Brief {
@@ -918,9 +928,9 @@ export function assertBrief(value: unknown): Brief {
  *
  * @example
  * ```ts
- * import { buildBrief, buildTask, pinBrief } from '@orkestrel/brief'
+ * import { buildBrief, buildDirective, pinBrief } from '@orkestrel/brief'
  *
- * const pinned = pinBrief(buildBrief(buildTask('document', 'writing', 'Write the brief guide.')))
+ * const pinned = pinBrief(buildBrief(buildDirective('document', 'writing', 'Write the brief guide.')))
  * pinned.hash // an 8-hex-digit structural digest
  * pinned.trace // 'document/writing · outcomes:0 · gaps:0/0 · proofs:0'
  * ```
@@ -951,15 +961,15 @@ export function pinBrief(source: Brief): Brief {
  *
  * @example
  * ```ts
- * import { briefToTrace, buildBrief, buildTask } from '@orkestrel/brief'
+ * import { briefToTrace, buildBrief, buildDirective } from '@orkestrel/brief'
  *
- * briefToTrace(buildBrief(buildTask('document', 'writing', 'Write the guide.')))
+ * briefToTrace(buildBrief(buildDirective('document', 'writing', 'Write the guide.')))
  * // 'document/writing · outcomes:0 · gaps:0/0 · proofs:0'
  * ```
  */
 export function briefToTrace(source: Brief): string {
 	return [
-		`${source.task.operation}/${source.task.domain}`,
+		`${source.directive.operation}/${source.directive.domain}`,
 		`outcomes:${String(source.outcomes.length)}`,
 		`gaps:${String(findBlockingGaps(source).length)}/${String(source.gaps.length)}`,
 		`proofs:${String(source.proofs.length)}`,
@@ -1042,16 +1052,16 @@ export function exampleToLines(entry: Example): readonly string[] {
  *
  * @example
  * ```ts
- * import { briefToMarkdown, buildBrief, buildTask } from '@orkestrel/brief'
+ * import { briefToMarkdown, buildBrief, buildDirective } from '@orkestrel/brief'
  *
- * briefToMarkdown(buildBrief(buildTask('review', 'code', 'Review the gate rules.')))
+ * briefToMarkdown(buildBrief(buildDirective('review', 'code', 'Review the gate rules.')))
  * // '# Brief: Review the gate rules.\n\nreview · code\n\n## Output\n\n- format: markdown\n'
  * ```
  */
 export function briefToMarkdown(input: Brief): string {
 	const source = snapshotBrief(input)
-	const lines: string[] = [`# Brief: ${source.task.statement}`, '']
-	lines.push(`${source.task.operation} · ${source.task.domain}`, '')
+	const lines: string[] = [`# Brief: ${source.directive.statement}`, '']
+	lines.push(`${source.directive.operation} · ${source.directive.domain}`, '')
 	if (source.trace !== undefined) lines.push(`Trace: ${source.trace}`, '')
 	if (source.hash !== undefined) lines.push(`Hash: ${source.hash}`, '')
 
@@ -1191,9 +1201,9 @@ export function briefToMarkdown(input: Brief): string {
  *
  * @example
  * ```ts
- * import { briefToGoal, buildBrief, buildProof, buildTask } from '@orkestrel/brief'
+ * import { briefToGoal, buildBrief, buildDirective, buildProof } from '@orkestrel/brief'
  *
- * briefToGoal(buildBrief(buildTask('test', 'code', 'Cover the gate.'), { proofs: [buildProof('x', 'npm test')] }))
+ * briefToGoal(buildBrief(buildDirective('test', 'code', 'Cover the gate.'), { proofs: [buildProof('x', 'npm test')] }))
  * // 'Done when every proof passes: npm test exits 0. Cap: 16 turns.'
  * ```
  */
@@ -1229,12 +1239,12 @@ export function briefToGoal(input: Brief, turns: number = DEFAULT_BRIEF_TURNS): 
  * import {
  * 	briefToDispatch,
  * 	buildBrief,
+ * 	buildDirective,
  * 	buildManifest,
  * 	buildReference,
- * 	buildTask,
  * } from '@orkestrel/brief'
  *
- * const draft = buildBrief(buildTask('migrate', 'code', 'Migrate the stores.'), {
+ * const draft = buildBrief(buildDirective('migrate', 'code', 'Migrate the stores.'), {
  * 	authority: [buildReference('AGENTS.md', 'project law')],
  * 	manifest: buildManifest({ edit: [buildReference('src/core/stores/**', 'the legacy stores')] }),
  * })
@@ -1301,38 +1311,38 @@ export function deriveStatement(text: string): string | undefined {
 }
 
 /**
- * Derives a `Task` from an interprets `Intent` through the caller's vocabularies.
+ * Derives a `Directive` from an interprets `Intent` through the caller's vocabularies.
  *
  * @remarks
  * The vocabularies are the CALLER's policy: this maps and never guesses. An action or
  * domain the caller did not map — or mapped to an off-vocabulary value — yields
- * `undefined` rather than an invented task. Inherited keys never resolve. `Intent.action`
+ * `undefined` rather than an invented directive. Inherited keys never resolve. `Intent.action`
  * and `Intent.domain` are optional, because `classifyIntent` leaves an unmatched axis
  * absent, and an absent axis is unmapped by definition: it yields `undefined` before
  * either vocabulary is read.
  *
  * @param intent - The classified intent from an interpret pipeline.
  * @param text - The text the statement derives from.
- * @param actions - Maps an intent action onto a closed `TaskOperation`.
- * @param domains - Maps an intent domain onto a closed `TaskDomain`.
- * @returns The derived `Task`, or `undefined` when either side is unmapped.
+ * @param actions - Maps an intent action onto a closed `DirectiveOperation`.
+ * @param domains - Maps an intent domain onto a closed `DirectiveDomain`.
+ * @returns The derived `Directive`, or `undefined` when either side is unmapped.
  *
  * @example
  * ```ts
- * import { deriveTask } from '@orkestrel/brief'
+ * import { deriveDirective } from '@orkestrel/brief'
  *
  * const intent = { action: 'migrate', domain: 'code', confidence: 1 }
- * deriveTask(intent, 'migrate the stores', { migrate: 'migrate' }, { code: 'code' })
+ * deriveDirective(intent, 'migrate the stores', { migrate: 'migrate' }, { code: 'code' })
  * // { operation: 'migrate', domain: 'code', statement: 'Migrate the stores.' }
- * deriveTask(intent, 'migrate the stores', {}, { code: 'code' }) // undefined
+ * deriveDirective(intent, 'migrate the stores', {}, { code: 'code' }) // undefined
  * ```
  */
-export function deriveTask(
+export function deriveDirective(
 	intent: Intent,
 	text: string,
-	actions: Readonly<Record<string, TaskOperation>>,
-	domains: Readonly<Record<string, TaskDomain>>,
-): Task | undefined {
+	actions: Readonly<Record<string, DirectiveOperation>>,
+	domains: Readonly<Record<string, DirectiveDomain>>,
+): Directive | undefined {
 	if (intent.action === undefined || intent.domain === undefined) return undefined
 	const operationDescriptor = Object.getOwnPropertyDescriptor(actions, intent.action)
 	const domainDescriptor = Object.getOwnPropertyDescriptor(domains, intent.domain)
@@ -1352,9 +1362,9 @@ export function deriveTask(
 				: domainDescriptor.get === undefined
 					? undefined
 					: Reflect.apply(domainDescriptor.get, domains, [])
-	if (!isTaskOperation(operation) || !isTaskDomain(domain)) return undefined
+	if (!isDirectiveOperation(operation) || !isDirectiveDomain(domain)) return undefined
 	const statement = deriveStatement(text)
-	return statement === undefined ? undefined : buildTask(operation, domain, statement)
+	return statement === undefined ? undefined : buildDirective(operation, domain, statement)
 }
 
 /**
@@ -1436,9 +1446,9 @@ export function deriveGaps(ambiguities: readonly Ambiguity[]): readonly Gap[] {
  *
  * @example
  * ```ts
- * import { buildBrief, buildTask, extendBrief, pinBrief } from '@orkestrel/brief'
+ * import { buildBrief, buildDirective, extendBrief, pinBrief } from '@orkestrel/brief'
  *
- * const pinned = pinBrief(buildBrief(buildTask('plan', 'ops', 'Plan the release.')))
+ * const pinned = pinBrief(buildBrief(buildDirective('plan', 'ops', 'Plan the release.')))
  * const extended = extendBrief(pinned, { rules: ['Verify hashes before release.'] })
  * extended.rules // ['Verify hashes before release.']
  * extended.hash // undefined
@@ -1449,7 +1459,7 @@ export function extendBrief(base: Brief, changes: BriefExtension): Brief {
 	const captured = attempt(() => cloneJSONRecord(changes))
 	const guard: Guard<BriefExtension> = recordOf(
 		{
-			task: isTask,
+			directive: isDirective,
 			authority: arrayOf(isReference),
 			manifest: isManifest,
 			outcomes: arrayOf(isOutcome),
@@ -1472,7 +1482,7 @@ export function extendBrief(base: Brief, changes: BriefExtension): Brief {
 			field: 'changes',
 		})
 	}
-	const draft = buildBrief(patch.task ?? owned.task, {
+	const draft = buildBrief(patch.directive ?? owned.directive, {
 		authority: patch.authority ?? owned.authority,
 		manifest: patch.manifest ?? owned.manifest,
 		outcomes: patch.outcomes ?? owned.outcomes,

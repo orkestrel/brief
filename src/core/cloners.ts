@@ -113,10 +113,10 @@ export function captureValue(source: unknown, members: readonly string[]): unkno
  *
  * @example
  * ```ts
- * import { buildBrief, buildOutcome, buildTask, snapshotBrief } from '@orkestrel/brief'
+ * import { buildBrief, buildDirective, buildOutcome, snapshotBrief } from '@orkestrel/brief'
  *
  * const outcomes = [buildOutcome(1, 'shipped')]
- * const owned = snapshotBrief(buildBrief(buildTask('plan', 'ops', 'Plan the release.'), { outcomes }))
+ * const owned = snapshotBrief(buildBrief(buildDirective('plan', 'ops', 'Plan the release.'), { outcomes }))
  * owned.outcomes === outcomes // false — the alias is broken
  * Object.isFrozen(owned.outcomes) // true
  * ```

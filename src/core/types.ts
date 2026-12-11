@@ -8,9 +8,9 @@ import type { LogicalResult, ReasonInterface, Subject } from '@orkestrel/reason'
  *
  * @remarks
  * A request that fits none of these is mis-scoped rather than a missing literal. Compose
- * with `literalOf(TASK_OPERATIONS)` or `parseEnum(value, TASK_OPERATIONS)`.
+ * with `literalOf(DIRECTIVE_OPERATIONS)` or `parseEnum(value, DIRECTIVE_OPERATIONS)`.
  */
-export type TaskOperation =
+export type DirectiveOperation =
 	| 'create'
 	| 'refactor'
 	| 'debug'
@@ -25,7 +25,7 @@ export type TaskOperation =
 	| 'plan'
 
 /** Names the closed vocabulary of the subject matter a brief operates on. */
-export type TaskDomain =
+export type DirectiveDomain =
 	| 'code'
 	| 'writing'
 	| 'research'
@@ -71,14 +71,14 @@ export type BriefErrorCode =
 	| 'DESTROYED'
 
 /**
- * States what the brief asks for, in one imperative sentence.
+ * States what the brief directs, in one imperative sentence.
  *
  * @remarks
  * A compound `statement` is two briefs — `validateBrief` errors on more than one sentence.
  */
-export interface Task {
-	readonly operation: TaskOperation
-	readonly domain: TaskDomain
+export interface Directive {
+	readonly operation: DirectiveOperation
+	readonly domain: DirectiveDomain
 	readonly statement: string
 }
 
@@ -237,7 +237,7 @@ export interface Proof {
  * record whose stored hash contradicts its content.
  */
 export interface Brief {
-	readonly task: Task
+	readonly directive: Directive
 	readonly authority: readonly Reference[]
 	readonly manifest: Manifest
 	readonly outcomes: readonly Outcome[]
@@ -266,7 +266,7 @@ export interface Brief {
  * and `text` are supplied, `segments` takes precedence and `text` is ignored; an empty
  * `segments` array supplies zero chunks and skips the interpret stage cleanly. `interpretation`
  * supplies that stage's result directly: with neither `text` nor non-empty `segments` it
- * drives `deriveTask`, `deriveGivens`, and `deriveGaps` without running the language pipeline
+ * drives `deriveDirective`, `deriveGivens`, and `deriveGaps` without running the language pipeline
  * at all, and with `text` or `segments` present it is also the FALLBACK the draft uses when
  * the interpret engine throws. Every remaining key is a caller-authored section merged OVER
  * whatever the draft derived.
@@ -279,7 +279,7 @@ export interface BriefInput {
 	readonly text?: string
 	readonly segments?: readonly string[]
 	readonly interpretation?: Interpretation
-	readonly task?: Task
+	readonly directive?: Directive
 	readonly authority?: readonly Reference[]
 	readonly manifest?: Manifest
 	readonly outcomes?: readonly Outcome[]
@@ -430,7 +430,7 @@ export interface BriefRecord {
 
 /** Supplies partial section overrides to derive a new unpinned {@link Brief} draft with {@link extendBrief}. */
 export interface BriefExtension {
-	readonly task?: Task
+	readonly directive?: Directive
 	readonly authority?: readonly Reference[]
 	readonly manifest?: Manifest
 	readonly outcomes?: readonly Outcome[]
@@ -471,7 +471,7 @@ export type BriefCompilerEventMap = {
  * @remarks
  * `interpret` and `reason` are BORROWED when supplied — the compiler destroys only
  * engines it created itself. `actions` and `domains` map an interpret `Intent`'s free
- * strings onto the closed task vocabularies; an unmapped value drafts no task. The gate
+ * strings onto the closed directive vocabularies; an unmapped value drafts no directive. The gate
  * is FIXED: readiness is this package's contract, not a caller setting.
  *
  * A borrowed engine is the caller's own code, not an attacker, and this package does not
@@ -507,8 +507,8 @@ export type BriefCompilerEventMap = {
 export interface BriefCompilerOptions {
 	readonly interpret?: InterpretInterface
 	readonly reason?: ReasonInterface
-	readonly actions?: Readonly<Record<string, TaskOperation>>
-	readonly domains?: Readonly<Record<string, TaskDomain>>
+	readonly actions?: Readonly<Record<string, DirectiveOperation>>
+	readonly domains?: Readonly<Record<string, DirectiveDomain>>
 	readonly on?: EmitterHooks<BriefCompilerEventMap>
 	readonly error?: EmitterErrorHandler
 }

@@ -21,9 +21,9 @@ import type {
 	BriefCompilerEventMap,
 	BriefCompilerInterface,
 	BriefCompilerOptions,
+	DirectiveDomain,
+	DirectiveOperation,
 	Gap,
-	TaskDomain,
-	TaskOperation,
 } from './types.js'
 import { Emitter } from '@orkestrel/emitter'
 import {
@@ -72,8 +72,8 @@ import {
 	buildManifest,
 	buildOutput,
 	deriveGaps,
+	deriveDirective,
 	deriveGivens,
-	deriveTask,
 	findBlockingGaps,
 	findUnmetRules,
 	freezeDeep,
@@ -92,11 +92,11 @@ import {
  *
  * @example
  * ```ts
- * import { BriefCompiler, buildProof, buildTask } from '@orkestrel/brief'
+ * import { BriefCompiler, buildDirective, buildProof } from '@orkestrel/brief'
  *
  * const compiler = new BriefCompiler()
  * const briefing = compiler.compile({
- * 	task: buildTask('audit', 'code', 'Audit the barrel for undocumented exports.'),
+ * 	directive: buildDirective('audit', 'code', 'Audit the barrel for undocumented exports.'),
  * 	outcomes: [{ rank: 1, text: 'every export appears in the guide', required: true }],
  * 	proofs: [buildProof('parity passes', 'npm run test:guides')],
  * })
@@ -110,8 +110,8 @@ export class BriefCompiler implements BriefCompilerInterface {
 	readonly #reason: ReasonInterface
 	readonly #ownInterpret: boolean
 	readonly #ownReason: boolean
-	readonly #actions: Readonly<Record<string, TaskOperation>>
-	readonly #domains: Readonly<Record<string, TaskDomain>>
+	readonly #actions: Readonly<Record<string, DirectiveOperation>>
+	readonly #domains: Readonly<Record<string, DirectiveDomain>>
 	readonly #gate: LogicalDefinition = freezeDeep(buildGateDefinition())
 	readonly #clarifier: ClarifierInterface
 	readonly #formatter: FormatterInterface
@@ -142,10 +142,10 @@ export class BriefCompiler implements BriefCompilerInterface {
 							isFunction(Reflect.get(value, 'destroy')),
 					),
 				),
-				actions: optionalOption((value): value is Readonly<Record<string, TaskOperation>> =>
+				actions: optionalOption((value): value is Readonly<Record<string, DirectiveOperation>> =>
 					holds(() => isRecord(value)),
 				),
-				domains: optionalOption((value): value is Readonly<Record<string, TaskDomain>> =>
+				domains: optionalOption((value): value is Readonly<Record<string, DirectiveDomain>> =>
 					holds(() => isRecord(value)),
 				),
 				on: optionalOption((value): value is EmitterHooks<BriefCompilerEventMap> =>
@@ -1101,13 +1101,13 @@ export class BriefCompiler implements BriefCompilerInterface {
 		const derived =
 			interpretation === undefined || leadText === undefined
 				? undefined
-				: deriveTask(interpretation.intent, leadText, this.#actions, this.#domains)
-		const subject = input.task ?? derived
+				: deriveDirective(interpretation.intent, leadText, this.#actions, this.#domains)
+		const subject = input.directive ?? derived
 		if (subject === undefined) {
 			throw new BriefError(
 				'DRAFT_FAILED',
-				'No task: supply BriefInput.task, or map the intent through the actions and domains vocabularies',
-				{ stage: 'draft', field: 'task' },
+				'No directive: supply BriefInput.directive, or map the intent through the actions and domains vocabularies',
+				{ stage: 'draft', field: 'directive' },
 			)
 		}
 		// Snapshot at the draft, not only at the pin. A drafted brief adopts the caller's

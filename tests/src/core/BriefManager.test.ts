@@ -15,7 +15,7 @@ import {
 } from '@src/core'
 import { captureError, createRecorder, requireValue } from '@orkestrel/test'
 import { describe, expect, it } from 'vitest'
-import { buildReadyBrief, buildReadyTask, readBriefCode } from '../../setup.js'
+import { buildReadyBrief, buildReadyDirective, readBriefCode } from '../../setup.js'
 
 describe('BriefManager records', () => {
 	it('mints the record id from the brief content hash', () => {
@@ -85,7 +85,7 @@ describe('BriefManager accessors', () => {
 		// The defect this pins: the record adopted the caller's array, so a later push changed
 		// content the stored hash had already described.
 		const outcomes = [buildOutcome(1, 'original')]
-		const source = buildBrief(buildReadyTask(), {
+		const source = buildBrief(buildReadyDirective(), {
 			outcomes,
 			proofs: [buildProof('x', 'npm test')],
 		})
@@ -106,8 +106,8 @@ describe('BriefManager accessors', () => {
 		// found at is a draw from a birthday distribution, not a safe-size threshold, so it is
 		// deliberately not recorded here. Treating a collision as unchanged content silently
 		// replaced the first record and reported version 1.
-		const first = buildCollisionBrief('Plan release 42vu.')
-		const second = buildCollisionBrief('Plan release fuea.')
+		const first = buildCollisionBrief('Plan release lvlf.')
+		const second = buildCollisionBrief('Plan release 4pdh.')
 		expect(briefToHash(first)).toBe(briefToHash(second))
 		expect(briefToContent(first)).not.toBe(briefToContent(second))
 
@@ -416,8 +416,8 @@ describe('BriefManager teardown', () => {
 	})
 
 	it('indexes records by hash for O(1) locate across collisions, updates, and removals', () => {
-		const first = buildCollisionBrief('Plan release 42vu.')
-		const second = buildCollisionBrief('Plan release fuea.')
+		const first = buildCollisionBrief('Plan release lvlf.')
+		const second = buildCollisionBrief('Plan release 4pdh.')
 		const hash = briefToHash(first)
 		expect(hash).toBe(briefToHash(second))
 
@@ -628,8 +628,8 @@ describe('BriefManager teardown', () => {
 		sharedManager.destroy()
 		restoredShared.destroy()
 
-		const first = buildCollisionBrief('Plan release 42vu.')
-		const second = buildCollisionBrief('Plan release fuea.')
+		const first = buildCollisionBrief('Plan release lvlf.')
+		const second = buildCollisionBrief('Plan release 4pdh.')
 		const collHash = briefToHash(first)
 		const collManager = createBriefManager()
 		collManager.add(first, { id: 'coll-1' })

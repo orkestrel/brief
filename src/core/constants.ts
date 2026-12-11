@@ -1,14 +1,14 @@
 import type { Interpretation } from '@orkestrel/interpret'
-import type { OutputFormat, RiskSeverity, TaskDomain, TaskOperation } from './types.js'
+import type { DirectiveDomain, DirectiveOperation, OutputFormat, RiskSeverity } from './types.js'
 
 /**
- * Lists the `TaskOperation` values, frozen.
+ * Lists the `DirectiveOperation` values, frozen.
  *
  * @remarks
- * Compose the tuple rather than restating its members: `literalOf(TASK_OPERATIONS)` builds the
- * guard and `parseEnum(value, TASK_OPERATIONS)` coerces a bare value against it.
+ * Compose the tuple rather than restating its members: `literalOf(DIRECTIVE_OPERATIONS)` builds the
+ * guard and `parseEnum(value, DIRECTIVE_OPERATIONS)` coerces a bare value against it.
  */
-export const TASK_OPERATIONS: readonly TaskOperation[] = Object.freeze([
+export const DIRECTIVE_OPERATIONS: readonly DirectiveOperation[] = Object.freeze([
 	'create',
 	'refactor',
 	'debug',
@@ -23,8 +23,8 @@ export const TASK_OPERATIONS: readonly TaskOperation[] = Object.freeze([
 	'plan',
 ])
 
-/** Lists the `TaskDomain` values, frozen. */
-export const TASK_DOMAINS: readonly TaskDomain[] = Object.freeze([
+/** Lists the `DirectiveDomain` values, frozen. */
+export const DIRECTIVE_DOMAINS: readonly DirectiveDomain[] = Object.freeze([
 	'code',
 	'writing',
 	'research',

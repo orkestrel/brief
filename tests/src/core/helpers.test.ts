@@ -15,6 +15,7 @@ import {
 	briefToSubject,
 	buildBrief,
 	buildCitation,
+	buildDirective,
 	buildExample,
 	buildGap,
 	buildGateDefinition,
@@ -25,12 +26,11 @@ import {
 	buildProof,
 	buildReference,
 	buildRisk,
-	buildTask,
 	countSentences,
+	deriveDirective,
 	deriveGaps,
 	deriveGivens,
 	deriveStatement,
-	deriveTask,
 	exampleToLines,
 	extendBrief,
 	findBlockingGaps,
@@ -58,8 +58,8 @@ import {
 	buildAdversarialValues,
 	buildReadyBrief,
 	buildInheritedActions,
+	buildReadyDirective,
 	buildReadyManifest,
-	buildReadyTask,
 	readConclusion,
 	readBriefCode,
 	readErrorContext,
@@ -95,8 +95,8 @@ describe('builders', () => {
 		}
 	})
 
-	it('builds a task, a reference, a citation, a risk, and a proof', () => {
-		expect(buildTask('refactor', 'code', 'Refactor useForm.')).toStrictEqual({
+	it('builds a directive, a reference, a citation, a risk, and a proof', () => {
+		expect(buildDirective('refactor', 'code', 'Refactor useForm.')).toStrictEqual({
 			operation: 'refactor',
 			domain: 'code',
 			statement: 'Refactor useForm.',
@@ -164,8 +164,8 @@ describe('builders', () => {
 		})
 	})
 
-	it('builds an on-contract brief from a task alone', () => {
-		const bare = buildBrief(buildReadyTask())
+	it('builds an on-contract brief from a directive alone', () => {
+		const bare = buildBrief(buildReadyDirective())
 		expect(isBrief(bare)).toBe(true)
 		expect(bare.output).toStrictEqual({ format: 'markdown' })
 		expect(bare.outcomes).toStrictEqual([])
@@ -173,11 +173,11 @@ describe('builders', () => {
 		expect(Object.hasOwn(bare, 'hash')).toBe(false)
 	})
 
-	it('never mutates the task it is handed', () => {
-		const source = buildReadyTask()
+	it('never mutates the directive it is handed', () => {
+		const source = buildReadyDirective()
 		const built = buildBrief(source)
-		expect(built.task).toBe(source)
-		expect(source).toStrictEqual(buildReadyTask())
+		expect(built.directive).toBe(source)
+		expect(source).toStrictEqual(buildReadyDirective())
 	})
 })
 
@@ -252,7 +252,7 @@ describe('buildGateDefinition', () => {
 					locked: [buildReference('src/core/BriefCompiler.ts', 'contract')],
 				}),
 			}),
-			buildBrief(buildTask('plan', 'ops', 'Do one thing. Then another.'), {
+			buildBrief(buildDirective('plan', 'ops', 'Do one thing. Then another.'), {
 				outcomes: [buildOutcome(1, 'x')],
 				proofs: [buildProof('x', 'y')],
 			}),
@@ -297,7 +297,7 @@ describe('buildGateDefinition', () => {
 			buildReadyBrief({ proofs: [] }),
 			buildReadyBrief({ outcomes: [] }),
 			buildReadyBrief({ gaps: [buildGap('output', 'Diff or files?', { blocking: true })] }),
-			buildBrief(buildTask('plan', 'ops', 'Do one thing. Then another.'), {
+			buildBrief(buildDirective('plan', 'ops', 'Do one thing. Then another.'), {
 				outcomes: [buildOutcome(1, 'x')],
 				proofs: [buildProof('x', 'y')],
 			}),
@@ -339,7 +339,7 @@ describe('countSentences', () => {
 		expect(countSentences('Refactor useForm. Then update the tests')).toBe(2)
 		expect(countSentences('Is it done? Yes')).toBe(2)
 		// And the gate refuses it, which is the property that actually matters.
-		const compound = buildBrief(buildTask('plan', 'ops', 'Do one thing. Then another'), {
+		const compound = buildBrief(buildDirective('plan', 'ops', 'Do one thing. Then another'), {
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 		})
@@ -361,7 +361,7 @@ describe('countSentences', () => {
 		expect(countSentences('Compare React vs. Vue')).toBe(2)
 		expect(countSentences('Use e.g. this approach')).toBe(2)
 		// Which means the gate refuses them, and the message says why.
-		const abbreviated = buildBrief(buildTask('review', 'code', 'Ask Dr. Smith'), {
+		const abbreviated = buildBrief(buildDirective('review', 'code', 'Ask Dr. Smith'), {
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 		})
@@ -590,7 +590,7 @@ describe('validateBrief', () => {
 
 	it('errors on a compound statement', () => {
 		const result = validateBrief(
-			buildBrief(buildTask('plan', 'ops', 'Do one thing. Then another.'), {
+			buildBrief(buildDirective('plan', 'ops', 'Do one thing. Then another.'), {
 				proofs: [buildProof('x', 'npm test')],
 			}),
 		)
@@ -701,7 +701,7 @@ describe('briefToMarkdown', () => {
 	it('preserves partition prose example and refinement order with empty sections', () => {
 		// Base 2584af5 src/core/helpers.ts:1053 renders these lists in declaration order.
 		const rendered = briefToMarkdown(
-			buildBrief(buildTask('review', 'code', 'Review.'), {
+			buildBrief(buildDirective('review', 'code', 'Review.'), {
 				manifest: buildManifest({
 					read: [buildReference('b', 'before'), buildReference('a', 'after')],
 					locked: [buildReference('lock', 'fixed')],
@@ -753,9 +753,9 @@ describe('briefToMarkdown', () => {
 		)
 	})
 
-	it('renders the title, the task line, and nothing for empty sections', () => {
+	it('renders the title, the directive line, and nothing for empty sections', () => {
 		const lines = briefToMarkdown(
-			buildBrief(buildTask('review', 'code', 'Review the gate rules.')),
+			buildBrief(buildDirective('review', 'code', 'Review the gate rules.')),
 		).split('\n')
 		expect(lines.slice(0, 3)).toStrictEqual([
 			'# Brief: Review the gate rules.',
@@ -951,7 +951,7 @@ describe('briefToMarkdown', () => {
 		// rendered a manifest row it does not contain while its dispatch reported a third value.
 		const reads = new BriefReadCounter()
 		const shifting = buildReferenceGetter(reads)
-		const source = buildBrief(buildReadyTask(), {
+		const source = buildBrief(buildReadyDirective(), {
 			manifest: buildManifest({ edit: [shifting] }),
 			proofs: [buildProof('x', 'npm test')],
 		})
@@ -971,7 +971,7 @@ describe('briefToMarkdown', () => {
 	it('refuses to render a brief that never crossed the contract', () => {
 		// The builders adopt whatever they are handed, so the single-line contract only binds
 		// where a guard runs. The projections are the exit door and validate there.
-		const smuggled = buildBrief(buildReadyTask(), {
+		const smuggled = buildBrief(buildReadyDirective(), {
 			manifest: buildManifest({
 				edit: [buildReference('src/a.ts\n- src/secrets.ts — forged', 'the file under repair')],
 			}),
@@ -1004,7 +1004,7 @@ describe('assertBrief', () => {
 
 	it('throws a narrowable INVALID error for off-contract data', () => {
 		const error = captureError(() =>
-			assertBrief({ task: { operation: 'plan', domain: 'ops', statement: 'x.' } }),
+			assertBrief({ directive: { operation: 'plan', domain: 'ops', statement: 'x.' } }),
 		)
 		expect(isBriefError(error)).toBe(true)
 		expect(readBriefCode(error)).toBe('INVALID')
@@ -1021,7 +1021,10 @@ describe('assertBrief', () => {
 describe('snapshotBrief', () => {
 	it('breaks every alias the caller still holds', () => {
 		const outcomes = [buildOutcome(1, 'original')]
-		const source = buildBrief(buildReadyTask(), { outcomes, proofs: [buildProof('x', 'npm test')] })
+		const source = buildBrief(buildReadyDirective(), {
+			outcomes,
+			proofs: [buildProof('x', 'npm test')],
+		})
 		const owned = snapshotBrief(source)
 		expect(owned.outcomes).not.toBe(outcomes)
 		outcomes.push(buildOutcome(2, 'smuggled'))
@@ -1151,14 +1154,16 @@ describe('derivations', () => {
 		).toBe('Refactor the session store.')
 	})
 
-	it('derives a task only through the caller vocabularies', () => {
+	it('derives a directive only through the caller vocabularies', () => {
 		const intent = { action: 'migrate', domain: 'code', confidence: 1 }
 		expect(
-			deriveTask(intent, 'migrate the stores', { migrate: 'migrate' }, { code: 'code' }),
+			deriveDirective(intent, 'migrate the stores', { migrate: 'migrate' }, { code: 'code' }),
 		).toStrictEqual({ operation: 'migrate', domain: 'code', statement: 'Migrate the stores.' })
-		expect(deriveTask(intent, 'migrate the stores', {}, { code: 'code' })).toBeUndefined()
-		expect(deriveTask(intent, 'migrate the stores', { migrate: 'migrate' }, {})).toBeUndefined()
-		expect(deriveTask(intent, '   ', { migrate: 'migrate' }, { code: 'code' })).toBeUndefined()
+		expect(deriveDirective(intent, 'migrate the stores', {}, { code: 'code' })).toBeUndefined()
+		expect(
+			deriveDirective(intent, 'migrate the stores', { migrate: 'migrate' }, {}),
+		).toBeUndefined()
+		expect(deriveDirective(intent, '   ', { migrate: 'migrate' }, { code: 'code' })).toBeUndefined()
 	})
 
 	it('refuses an intent that classified neither axis, rather than reading an undefined-named key', () => {
@@ -1167,7 +1172,7 @@ describe('derivations', () => {
 		// vocabulary carrying that key would answer for an intent that named nothing at all.
 		const unclassified: Intent = { confidence: 0 }
 		expect(
-			deriveTask(
+			deriveDirective(
 				unclassified,
 				'migrate the stores',
 				{ undefined: 'migrate' },
@@ -1195,7 +1200,7 @@ describe('derivations', () => {
 		)
 
 		expect(
-			deriveTask(
+			deriveDirective(
 				{ action: 'migrate', domain: 'code', confidence: 1 },
 				'migrate the stores',
 				actions,
@@ -1212,7 +1217,7 @@ describe('derivations', () => {
 		const domains = buildDomainGetter(domainReads)
 
 		expect(
-			deriveTask(
+			deriveDirective(
 				{ action: 'migrate', domain: 'code', confidence: 1 },
 				'migrate the stores',
 				actions,
@@ -1228,16 +1233,20 @@ describe('derivations', () => {
 		const intent = { action: 'migrate', domain: 'code', confidence: 1 }
 		const domains: Readonly<Record<string, 'code'>> = { code: 'code' }
 
-		expect(deriveTask(intent, 'migrate the stores', actions, domains)?.operation).toBe('migrate')
+		expect(deriveDirective(intent, 'migrate the stores', actions, domains)?.operation).toBe(
+			'migrate',
+		)
 		actions.migrate = 'refactor'
-		expect(deriveTask(intent, 'migrate the stores', actions, domains)?.operation).toBe('refactor')
+		expect(deriveDirective(intent, 'migrate the stores', actions, domains)?.operation).toBe(
+			'refactor',
+		)
 	})
 
 	it('refuses a mapping reached only through the prototype chain', () => {
 		const inherited = buildInheritedActions()
 		expect(inherited['migrate']).toBe('migrate')
 		expect(
-			deriveTask(
+			deriveDirective(
 				{ action: 'migrate', domain: 'code', confidence: 1 },
 				'migrate the stores',
 				inherited,
@@ -1350,7 +1359,7 @@ describe('extendBrief', () => {
 
 		expect(extended.trace).toBeUndefined()
 		expect(extended.hash).toBeUndefined()
-		expect(extended.task).toEqual(base.task)
+		expect(extended.directive).toEqual(base.directive)
 		expect(extended.rules).toEqual(['Keep snapshots pure.'])
 		expect(extended.assumptions).toEqual(['Existing invariants hold.'])
 		expect(base.rules).toEqual(['Add no deps.'])

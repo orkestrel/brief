@@ -81,6 +81,7 @@ await new GuideCommand({
 		briefToMarkdown,
 		buildBrief,
 		buildCitation,
+		buildDirective,
 		buildExample,
 		buildGap,
 		buildGateDefinition,
@@ -91,7 +92,6 @@ await new GuideCommand({
 		buildProof,
 		buildReference,
 		buildRisk,
-		buildTask,
 		createBriefCompiler,
 		createBriefManager,
 		findBlockingGaps,
@@ -453,7 +453,11 @@ await new GuideCommand({
 		it("runs the ## Surface fence and yields the 'true' it documents", () => {
 			const compiler = createBriefCompiler()
 			const briefing = compiler.compile({
-				task: buildTask('refactor', 'code', 'Refactor useForm to native browser form APIs.'),
+				directive: buildDirective(
+					'refactor',
+					'code',
+					'Refactor useForm to native browser form APIs.',
+				),
 				authority: [{ path: 'AGENTS.md', note: 'project law; wins every conflict' }],
 				manifest: {
 					read: [
@@ -482,7 +486,7 @@ await new GuideCommand({
 
 		it('runs the ### Builders fence and yields every value the Helpers fence documents', () => {
 			const draft = buildBrief(
-				buildTask('refactor', 'code', 'Refactor useForm to native browser form APIs.'),
+				buildDirective('refactor', 'code', 'Refactor useForm to native browser form APIs.'),
 				{
 					authority: [buildReference('AGENTS.md', 'project law; wins every conflict')],
 					manifest: buildManifest({
@@ -527,7 +531,7 @@ await new GuideCommand({
 					proofs: [buildProof('type-check and lint pass', 'npm run check')],
 				},
 			)
-			expect(draft.task).toStrictEqual({
+			expect(draft.directive).toStrictEqual({
 				operation: 'refactor',
 				domain: 'code',
 				statement: 'Refactor useForm to native browser form APIs.',
@@ -649,7 +653,7 @@ await new GuideCommand({
 					domain: 'code',
 					confidence: 1,
 				})
-				expect(migration.brief?.task.operation).toBe('migrate')
+				expect(migration.brief?.directive.operation).toBe('migrate')
 				expect(migration.brief?.givens).toEqual([
 					{ category: 'extracted', name: 'count', value: '3' },
 				])
@@ -664,7 +668,11 @@ await new GuideCommand({
 		it('runs the blocking path fence and yields the readings its comments claim', () => {
 			const blocked = createBriefCompiler()
 			const stopped = blocked.compile({
-				task: buildTask('refactor', 'code', 'Refactor the session store to the async seam.'),
+				directive: buildDirective(
+					'refactor',
+					'code',
+					'Refactor the session store to the async seam.',
+				),
 				outcomes: [buildOutcome(1, 'the store implements the async seam')],
 				gaps: [
 					buildGap('output', 'Does the result need to land as a diff or as full files?', {
@@ -699,7 +707,7 @@ await new GuideCommand({
 		it('runs the identity fence and mints one record for repeated content', () => {
 			const store = createBriefManager()
 			const first = store.add(
-				buildBrief(buildTask('plan', 'ops', 'Plan the 0.1 release.'), {
+				buildBrief(buildDirective('plan', 'ops', 'Plan the 0.1 release.'), {
 					outcomes: [buildOutcome(1, 'the layer order is written down')],
 					proofs: [buildProof('the catalog regenerates', 'npx @orkestrel/scaffold catalog')],
 				}),

@@ -4,6 +4,9 @@ import type {
 	BriefInput,
 	BriefManagerSnapshot,
 	Citation,
+	Directive,
+	DirectiveDomain,
+	DirectiveOperation,
 	Example,
 	Gap,
 	Given,
@@ -15,9 +18,6 @@ import type {
 	Reference,
 	Risk,
 	RiskSeverity,
-	Task,
-	TaskDomain,
-	TaskOperation,
 } from './types.js'
 import {
 	andOf,
@@ -35,11 +35,11 @@ import {
 } from '@orkestrel/contract'
 import { isInterpretation } from '@orkestrel/interpret'
 import {
+	DIRECTIVE_DOMAINS,
+	DIRECTIVE_OPERATIONS,
 	LINE_BREAK_PATTERN,
 	OUTPUT_FORMATS,
 	RISK_SEVERITIES,
-	TASK_DOMAINS,
-	TASK_OPERATIONS,
 } from './constants.js'
 
 /**
@@ -70,20 +70,20 @@ export const isText: Guard<string> = (value: unknown): value is string =>
 export const isLine: Guard<string> = andOf(isNonEmptyString, isText)
 
 /**
- * Checks whether the value is one of the `TaskOperation` literals.
+ * Checks whether the value is one of the `DirectiveOperation` literals.
  *
  * @param value - The value to inspect.
- * @returns True if `value` is one of the `TaskOperation` literals; false otherwise.
+ * @returns True if `value` is one of the `DirectiveOperation` literals; false otherwise.
  */
-export const isTaskOperation: Guard<TaskOperation> = literalOf(TASK_OPERATIONS)
+export const isDirectiveOperation: Guard<DirectiveOperation> = literalOf(DIRECTIVE_OPERATIONS)
 
 /**
- * Checks whether the value is one of the `TaskDomain` literals.
+ * Checks whether the value is one of the `DirectiveDomain` literals.
  *
  * @param value - The value to inspect.
- * @returns True if `value` is one of the `TaskDomain` literals; false otherwise.
+ * @returns True if `value` is one of the `DirectiveDomain` literals; false otherwise.
  */
-export const isTaskDomain: Guard<TaskDomain> = literalOf(TASK_DOMAINS)
+export const isDirectiveDomain: Guard<DirectiveDomain> = literalOf(DIRECTIVE_DOMAINS)
 
 /**
  * Checks whether the value is one of the `OutputFormat` literals.
@@ -102,14 +102,14 @@ export const isOutputFormat: Guard<OutputFormat> = literalOf(OUTPUT_FORMATS)
 export const isRiskSeverity: Guard<RiskSeverity> = literalOf(RISK_SEVERITIES)
 
 /**
- * Checks whether the value is a well-formed `Task` — both vocabularies closed, statement one line.
+ * Checks whether the value is a well-formed `Directive` — both vocabularies closed, statement one line.
  *
  * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Task`; false otherwise.
+ * @returns True if `value` is a well-formed `Directive`; false otherwise.
  */
-export const isTask: Guard<Task> = recordOf({
-	operation: isTaskOperation,
-	domain: isTaskDomain,
+export const isDirective: Guard<Directive> = recordOf({
+	operation: isDirectiveOperation,
+	domain: isDirectiveDomain,
 	statement: isLine,
 })
 
@@ -263,7 +263,7 @@ export const isProof: Guard<Proof> = recordOf({
  */
 export const isBrief: Guard<Brief> = recordOf(
 	{
-		task: isTask,
+		directive: isDirective,
 		authority: arrayOf(isReference),
 		manifest: isManifest,
 		outcomes: arrayOf(isOutcome),
@@ -308,7 +308,7 @@ export const isBriefInput: Guard<BriefInput> = recordOf(
 		text: isString,
 		segments: arrayOf(isString),
 		interpretation: isInterpretation,
-		task: isTask,
+		directive: isDirective,
 		authority: arrayOf(isReference),
 		manifest: isManifest,
 		outcomes: arrayOf(isOutcome),

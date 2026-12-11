@@ -1,11 +1,14 @@
 import {
+	buildDirective,
 	buildOutcome,
 	buildProof,
-	buildTask,
 	isBrief,
 	isBriefInput,
 	isBriefManagerSnapshot,
 	isCitation,
+	isDirective,
+	isDirectiveDomain,
+	isDirectiveOperation,
 	isExample,
 	isGap,
 	isGiven,
@@ -17,24 +20,26 @@ import {
 	isReference,
 	isRisk,
 	isRiskSeverity,
-	isTask,
-	isTaskDomain,
-	isTaskOperation,
 } from '@src/core'
 import { describe, expect, it } from 'vitest'
 import { AccessorInterpretation, buildAdversarialValues, buildReadyBrief } from '../../setup.js'
 
 const VOCABULARY_GUARDS = [
-	{ name: 'isTaskOperation', guard: isTaskOperation, valid: 'refactor', invalid: 'improve' },
-	{ name: 'isTaskDomain', guard: isTaskDomain, valid: 'code', invalid: 'frontend' },
+	{
+		name: 'isDirectiveOperation',
+		guard: isDirectiveOperation,
+		valid: 'refactor',
+		invalid: 'improve',
+	},
+	{ name: 'isDirectiveDomain', guard: isDirectiveDomain, valid: 'code', invalid: 'frontend' },
 	{ name: 'isOutputFormat', guard: isOutputFormat, valid: 'diff', invalid: 'patch' },
 	{ name: 'isRiskSeverity', guard: isRiskSeverity, valid: 'high', invalid: 'critical' },
 ]
 
 const RECORD_GUARDS = [
 	{
-		name: 'isTask',
-		guard: isTask,
+		name: 'isDirective',
+		guard: isDirective,
 		valid: { operation: 'refactor', domain: 'code', statement: 'Refactor useForm.' },
 		offContract: { operation: 'improve', domain: 'code', statement: 'Refactor useForm.' },
 	},
@@ -127,7 +132,7 @@ const OPTIONAL_MEMBERS = [
 	{ name: 'isBriefInput', guard: isBriefInput, key: 'text', valid: {} },
 	{ name: 'isBriefInput', guard: isBriefInput, key: 'segments', valid: {} },
 	{ name: 'isBriefInput', guard: isBriefInput, key: 'interpretation', valid: {} },
-	{ name: 'isBriefInput', guard: isBriefInput, key: 'task', valid: {} },
+	{ name: 'isBriefInput', guard: isBriefInput, key: 'directive', valid: {} },
 	{ name: 'isBriefInput', guard: isBriefInput, key: 'authority', valid: {} },
 	{ name: 'isBriefInput', guard: isBriefInput, key: 'manifest', valid: {} },
 	{ name: 'isBriefInput', guard: isBriefInput, key: 'outcomes', valid: {} },
@@ -146,8 +151,8 @@ const OPTIONAL_MEMBERS = [
 describe('vocabulary guards', () => {
 	it('covers every closed vocabulary', () => {
 		expect(VOCABULARY_GUARDS.map((entry) => entry.name)).toStrictEqual([
-			'isTaskOperation',
-			'isTaskDomain',
+			'isDirectiveOperation',
+			'isDirectiveDomain',
 			'isOutputFormat',
 			'isRiskSeverity',
 		])
@@ -166,7 +171,7 @@ describe('vocabulary guards', () => {
 describe('record guards', () => {
 	it('covers every documented record type', () => {
 		expect(RECORD_GUARDS.map((entry) => entry.name)).toStrictEqual([
-			'isTask',
+			'isDirective',
 			'isReference',
 			'isManifest',
 			'isOutcome',
@@ -214,7 +219,7 @@ describe('optional record members', () => {
 			'isBriefInput.text',
 			'isBriefInput.segments',
 			'isBriefInput.interpretation',
-			'isBriefInput.task',
+			'isBriefInput.directive',
 			'isBriefInput.authority',
 			'isBriefInput.manifest',
 			'isBriefInput.outcomes',
@@ -247,7 +252,9 @@ describe('isBrief', () => {
 	})
 
 	it('refuses a brief missing its sections', () => {
-		expect(isBrief({ task: { operation: 'plan', domain: 'ops', statement: 'x.' } })).toBe(false)
+		expect(isBrief({ directive: { operation: 'plan', domain: 'ops', statement: 'x.' } })).toBe(
+			false,
+		)
 	})
 
 	it('refuses an extra top-level key', () => {
@@ -281,14 +288,14 @@ describe('isBriefInput', () => {
 		expect(
 			isBriefInput({
 				text: 'Refactor the store.',
-				task: buildTask('refactor', 'code', 'Refactor the store.'),
+				directive: buildDirective('refactor', 'code', 'Refactor the store.'),
 				outcomes: [buildOutcome(1, 'the store passes tests')],
 				proofs: [buildProof('checks pass', 'npm run check')],
 			}),
 		).toBe(true)
 		expect(
 			isBriefInput({
-				task: buildTask('plan', 'ops', 'Plan the release.'),
+				directive: buildDirective('plan', 'ops', 'Plan the release.'),
 				outcomes: [buildOutcome(1, 'the plan is recorded')],
 			}),
 		).toBe(true)
@@ -300,10 +307,10 @@ describe('isBriefInput', () => {
 
 	it('refuses invalid field types and malformed nested sections', () => {
 		expect(isBriefInput({ text: 123 })).toBe(false)
-		expect(isBriefInput({ task: { operation: 'improve', domain: 'code', statement: 'x' } })).toBe(
-			false,
-		)
-		expect(isBriefInput({ task: 'not a task' })).toBe(false)
+		expect(
+			isBriefInput({ directive: { operation: 'improve', domain: 'code', statement: 'x' } }),
+		).toBe(false)
+		expect(isBriefInput({ directive: 'not a directive' })).toBe(false)
 		expect(isBriefInput({ interpretation: {} })).toBe(false)
 	})
 

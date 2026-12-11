@@ -11,13 +11,13 @@ import {
 import {
 	BriefCompiler,
 	briefToSubject,
+	buildDirective,
 	buildGap,
 	buildGateDefinition,
 	buildManifest,
 	buildOutcome,
 	buildProof,
 	buildReference,
-	buildTask,
 	createBriefCompiler,
 	INTERPRETATION_MEMBERS,
 	isBriefError,
@@ -56,7 +56,7 @@ import {
 	buildShiftingInterpret,
 	buildShiftingReason,
 	buildStableReason,
-	buildReadyTask,
+	buildReadyDirective,
 	readBriefCode,
 } from '../../setup.js'
 
@@ -168,7 +168,7 @@ describe('BriefCompiler pipeline', () => {
 		// The text lives on the interpretation, not echoed onto the briefing.
 		expect(briefing.interpretation?.text).toBe('migrate the 3 stores to the new driver seam')
 		expect(briefing.interpretation?.intent.action).toBe('migrate')
-		expect(briefing.brief?.task).toEqual({
+		expect(briefing.brief?.directive).toEqual({
 			operation: 'migrate',
 			domain: 'code',
 			statement: 'Migrate the 3 stores to the new driver seam.',
@@ -203,14 +203,14 @@ describe('BriefCompiler pipeline', () => {
 		})
 		const briefing = compiler.compile({
 			text: 'migrate the 3 stores',
-			task: buildTask('plan', 'ops', 'Plan the store migration.'),
+			directive: buildDirective('plan', 'ops', 'Plan the store migration.'),
 			givens: [{ category: 'convention', name: 'indentation', value: 'tabs' }],
 			gaps: [buildGap('rules', 'Keep the wording?')],
 			assumptions: ['Wording is preserved.'],
 			outcomes: [buildOutcome(1, 'the plan lands')],
 			proofs: [buildProof('checks pass', 'npm run check')],
 		})
-		expect(briefing.brief?.task).toEqual({
+		expect(briefing.brief?.directive).toEqual({
 			operation: 'plan',
 			domain: 'ops',
 			statement: 'Plan the store migration.',
@@ -281,7 +281,10 @@ describe('BriefCompiler fail-closed paths', () => {
 			{ ...buildReadyInput(), proofs: [] },
 			{ ...buildReadyInput(), outcomes: [] },
 			{ ...buildReadyInput(), gaps: [buildGap('output', 'Diff or files?', { blocking: true })] },
-			{ ...buildReadyInput(), task: buildTask('plan', 'ops', 'Do one thing. Then another.') },
+			{
+				...buildReadyInput(),
+				directive: buildDirective('plan', 'ops', 'Do one thing. Then another.'),
+			},
 		]) {
 			const briefing = compiler.compile(unready)
 			expect(briefing.brief).toBeUndefined()
@@ -325,7 +328,10 @@ describe('BriefCompiler fail-closed paths', () => {
 	it('freezes each failure, not only the array that holds them', () => {
 		// `digest` attests to `failures`, so a writable member moves what the digest describes.
 		const compiler = createBriefCompiler()
-		const briefing = compiler.compile({ task: buildReadyTask(), outcomes: [buildOutcome(1, 'x')] })
+		const briefing = compiler.compile({
+			directive: buildReadyDirective(),
+			outcomes: [buildOutcome(1, 'x')],
+		})
 		expect(briefing.failures.length).toBeGreaterThan(0)
 		for (const failure of briefing.failures) expect(Object.isFrozen(failure)).toBe(true)
 		compiler.destroy()
@@ -362,7 +368,7 @@ describe('BriefCompiler fail-closed paths', () => {
 	it('records a thrown value that cannot be read as a non-empty failure message', () => {
 		const compiler = createBriefCompiler()
 		const briefing = compiler.compile({
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 			get text(): string {
@@ -380,7 +386,7 @@ describe('BriefCompiler fail-closed paths', () => {
 	it('records a thrown error with an empty message as a non-empty failure message', () => {
 		const compiler = createBriefCompiler()
 		const briefing = compiler.compile({
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 			get text(): string {
@@ -421,7 +427,10 @@ describe('BriefCompiler fail-closed paths', () => {
 
 	it('names the unmet rules when the gate refuses for another reason', () => {
 		const compiler = createBriefCompiler()
-		const briefing = compiler.compile({ task: buildReadyTask(), outcomes: [buildOutcome(1, 'x')] })
+		const briefing = compiler.compile({
+			directive: buildReadyDirective(),
+			outcomes: [buildOutcome(1, 'x')],
+		})
 		expect(briefing.brief).toBeUndefined()
 		expect(briefing.questions).toEqual([])
 		// The MEASURED refusal, named from findUnmetRules — the rules that actually decided, without
@@ -437,7 +446,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		const compiler = createBriefCompiler()
 		// Banned outright.
 		const banned = compiler.compile({
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			authority: [buildReference('AGENTS.md', 'project law')],
 			manifest: buildManifest({ forbidden: [buildReference('AGENTS.md', 'out of scope')] }),
 			outcomes: [buildOutcome(1, 'x')],
@@ -449,7 +458,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		// the executor has no permission to open — the emptiest possible manifest, and the whole
 		// reason the rule is "every authority is granted" rather than "none is forbidden".
 		const ungranted = compiler.compile({
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			authority: [buildReference('AGENTS.md', 'project law')],
 			manifest: buildManifest(),
 			outcomes: [buildOutcome(1, 'x')],
@@ -459,7 +468,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		expect(ungranted.failures[0]?.message).toBe('Gate refused: granted')
 		// The control: granted by `locked`, and it compiles.
 		const allowed = compiler.compile({
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			authority: [buildReference('AGENTS.md', 'project law')],
 			manifest: buildManifest({ locked: [buildReference('AGENTS.md', 'read, never written')] }),
 			outcomes: [buildOutcome(1, 'x')],
@@ -516,7 +525,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		// could rewrite the recorded input after the digest describing it was sealed.
 		const compiler = createBriefCompiler()
 		const briefing = compiler.compile({
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 		})
@@ -545,7 +554,7 @@ describe('BriefCompiler fail-closed paths', () => {
 			seen.push(questions)
 		})
 		const briefing = compiler.compile({
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 			gaps: [buildGap('output', 'Diff or files?', { blocking: true })],
@@ -639,17 +648,19 @@ describe('BriefCompiler fail-closed paths', () => {
 		// different requests refused for "no proofs" were indistinguishable.
 		const compiler = createBriefCompiler()
 		const shared = { outcomes: [buildOutcome(1, 'x')] }
-		const one = compiler.compile({ ...shared, task: buildReadyTask() })
+		const one = compiler.compile({ ...shared, directive: buildReadyDirective() })
 		const two = compiler.compile({
 			...shared,
-			task: buildTask('plan', 'ops', 'Plan the release.'),
+			directive: buildDirective('plan', 'ops', 'Plan the release.'),
 		})
 		expect(one.brief).toBeUndefined()
 		expect(two.brief).toBeUndefined()
 		expect(one.failures).toStrictEqual(two.failures)
 		expect(one.digest).not.toBe(two.digest)
 		// The control: the same request refused twice keeps one digest.
-		expect(compiler.compile({ ...shared, task: buildReadyTask() }).digest).toBe(one.digest)
+		expect(compiler.compile({ ...shared, directive: buildReadyDirective() }).digest).toBe(
+			one.digest,
+		)
 		compiler.destroy()
 	})
 
@@ -671,7 +682,7 @@ describe('BriefCompiler fail-closed paths', () => {
 			})
 			const briefing = compiler.compile({
 				text: 'migrate the stores',
-				task: buildReadyTask(),
+				directive: buildReadyDirective(),
 				outcomes: [buildOutcome(1, 'x')],
 				proofs: [buildProof('x', 'npm test')],
 			})
@@ -706,7 +717,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		})
 		const briefing = compiler.compile({
 			text: 'migrate the stores',
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 		})
@@ -730,7 +741,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		const compiler = createBriefCompiler()
 		const briefing = compiler.compile({
 			interpretation: new AccessorInterpretation(),
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 		})
@@ -752,7 +763,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		const compiler = createBriefCompiler()
 		const briefing = compiler.compile({
 			interpretation: new AccessorInterpretation(),
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 		})
@@ -778,7 +789,7 @@ describe('BriefCompiler fail-closed paths', () => {
 			proofs: [buildProof('x', 'npm test')],
 		})
 		expect(briefing.interpretation?.digest).toBe('captured')
-		expect(briefing.brief?.task).toEqual({
+		expect(briefing.brief?.directive).toEqual({
 			operation: 'migrate',
 			domain: 'code',
 			statement: 'Migrate the captured stores.',
@@ -803,7 +814,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		expect(briefing.interpretation?.digest).toBe('captured')
 		expect(briefing.interpretation?.entities[0]?.value).toBe(Math.max)
 		expect(briefing.failures).toStrictEqual([])
-		expect(briefing.brief?.task).toEqual({
+		expect(briefing.brief?.directive).toEqual({
 			operation: 'migrate',
 			domain: 'code',
 			statement: 'Migrate the captured stores.',
@@ -818,7 +829,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		const compiler = createBriefCompiler()
 		const briefing = compiler.compile({
 			interpretation: structuredClone(new AccessorInterpretation()),
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 		})
@@ -842,7 +853,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		})
 		const briefing = compiler.compile({
 			text: 'migrate the stores',
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 		})
@@ -862,7 +873,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		const carried = compiler.compile({
 			text: 'migrate the stores',
 			interpretation: buildInterpret('migrate', 'code', true).interpret('migrate the stores'),
-			task: buildReadyTask(),
+			directive: buildReadyDirective(),
 			outcomes: [buildOutcome(1, 'x')],
 			proofs: [buildProof('x', 'npm test')],
 		})
@@ -880,7 +891,7 @@ describe('BriefCompiler fail-closed paths', () => {
 		compiler.destroy()
 	})
 
-	it('contains a draft failure rather than throwing when no task can be derived', () => {
+	it('contains a draft failure rather than throwing when no directive can be derived', () => {
 		const compiler = createBriefCompiler()
 		const briefing = compiler.compile({ proofs: [buildProof('x', 'y')] })
 		expect(briefing.brief).toBeUndefined()
@@ -891,7 +902,7 @@ describe('BriefCompiler fail-closed paths', () => {
 				stage: 'draft',
 				code: 'DRAFT_FAILED',
 				message:
-					'No task: supply BriefInput.task, or map the intent through the actions and domains vocabularies',
+					'No directive: supply BriefInput.directive, or map the intent through the actions and domains vocabularies',
 			},
 		])
 		expect(briefing.stages).toStrictEqual([
@@ -1195,7 +1206,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 				proofs: [buildProof('checks pass', 'npm test')],
 			})
 			expect(segmented.brief).toBeDefined()
-			expect(segmented.brief?.task.statement).toBe('Refactor Budget.')
+			expect(segmented.brief?.directive.statement).toBe('Refactor Budget.')
 			expect(segmented.brief?.givens).toEqual([
 				{ category: 'extracted', name: 'limit', value: '100' },
 				{ category: 'extracted', name: 'workers', value: '8' },
@@ -1205,7 +1216,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 
 			const skipped = compiler.compile({
 				segments: [],
-				task: buildReadyTask(),
+				directive: buildReadyDirective(),
 				outcomes: [buildOutcome(1, 'skipped clean')],
 				proofs: [buildProof('checks pass', 'npm test')],
 			})
@@ -1275,7 +1286,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 				proofs: [buildProof('tests pass', 'npm test')],
 			})
 			expect(briefing.brief).toBeDefined()
-			expect(briefing.brief?.task.statement).toBe('Optimize Worker Budget.')
+			expect(briefing.brief?.directive.statement).toBe('Optimize Worker Budget.')
 			expect(briefing.brief?.givens).toEqual([
 				{ category: 'extracted', name: 'limit', value: '100' },
 				{ category: 'extracted', name: 'workers', value: '8' },
@@ -1315,7 +1326,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 			const pairs = 'A' + '🚀'.repeat(40_000)
 			const briefing = compiler.compile({
 				text: pairs,
-				task: buildReadyTask(),
+				directive: buildReadyDirective(),
 				outcomes: [buildOutcome(1, 'surrogates preserved')],
 				proofs: [buildProof('checks pass', 'npm test')],
 			})
@@ -1474,7 +1485,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 		}
 	})
 
-	it('derives the task heading even when matched in a later chunk, handles 4-mode recipes, and contains batch errors', () => {
+	it('derives the directive heading even when matched in a later chunk, handles 4-mode recipes, and contains batch errors', () => {
 		const interp = createInterpret({
 			extractor: createExtractor({
 				actions: {
@@ -1544,7 +1555,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 				outcomes: [buildOutcome(1, 'heading resolved')],
 				proofs: [buildProof('checks pass', 'npm test')],
 			})
-			expect(laterIntent.brief?.task.statement).toBe('Lead Document Title.')
+			expect(laterIntent.brief?.directive.statement).toBe('Lead Document Title.')
 
 			for (const prompt of [
 				'refactor code limit 10',
@@ -1567,7 +1578,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 		try {
 			const failed = failingBatchCompiler.compile({
 				segments: ['chunk zero', 'chunk one'],
-				task: buildReadyTask(),
+				directive: buildReadyDirective(),
 				outcomes: [buildOutcome(1, 'contained batch error')],
 				proofs: [buildProof('checks pass', 'npm test')],
 			})
@@ -1765,7 +1776,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 				outcomes: [buildOutcome(1, 'prose opening wins')],
 				proofs: [buildProof('checks pass', 'npm test')],
 			})
-			expect(proseThenAppendix.brief?.task.statement).toBe('Refactor the session store.')
+			expect(proseThenAppendix.brief?.directive.statement).toBe('Refactor the session store.')
 
 			const filler = 'Details keep contracts strict across pure stages.\n\n'.repeat(1200)
 			const autoSplitProse = `Refactor the session store.\n\nRefactor code limit 100.\n\n${filler}\n## Appendix\n\n- **workers:** 8`
@@ -1774,14 +1785,14 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 				outcomes: [buildOutcome(1, 'auto-split prose opening wins')],
 				proofs: [buildProof('checks pass', 'npm test')],
 			})
-			expect(splitResult.brief?.task.statement).toBe('Refactor the session store.')
+			expect(splitResult.brief?.directive.statement).toBe('Refactor the session store.')
 
 			const blankLead = compiler.compile({
 				segments: ['   \n  ', '# Lead Title\n\nRefactor code limit 100 and workers 8.'],
 				outcomes: [buildOutcome(1, 'skips leading blank segment')],
 				proofs: [buildProof('checks pass', 'npm test')],
 			})
-			expect(blankLead.brief?.task.statement).toBe('Lead Title.')
+			expect(blankLead.brief?.directive.statement).toBe('Lead Title.')
 		} finally {
 			compiler.destroy()
 		}
@@ -1840,7 +1851,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 			]) {
 				const contained = batchCompiler.compile({
 					segments,
-					task: buildReadyTask(),
+					directive: buildReadyDirective(),
 					outcomes: [buildOutcome(1, 'contained')],
 					proofs: [buildProof('checks pass', 'npm test')],
 				})
@@ -1864,31 +1875,31 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 			for (const payload of [
 				{
 					segments: 'not-an-array',
-					task: buildReadyTask(),
+					directive: buildReadyDirective(),
 					outcomes: [buildOutcome(1, 'x')],
 					proofs: [buildProof('p', 'npm test')],
 				},
 				{
 					segments: [null],
-					task: buildReadyTask(),
+					directive: buildReadyDirective(),
 					outcomes: [buildOutcome(1, 'x')],
 					proofs: [buildProof('p', 'npm test')],
 				},
 				{
 					segments: ['# Valid\n\nRefactor code.', 123],
-					task: buildReadyTask(),
+					directive: buildReadyDirective(),
 					outcomes: [buildOutcome(1, 'x')],
 					proofs: [buildProof('p', 'npm test')],
 				},
 				{
 					segments: sparseSegments,
-					task: buildReadyTask(),
+					directive: buildReadyDirective(),
 					outcomes: [buildOutcome(1, 'x')],
 					proofs: [buildProof('p', 'npm test')],
 				},
 				{
 					text: null,
-					task: buildReadyTask(),
+					directive: buildReadyDirective(),
 					outcomes: [buildOutcome(1, 'x')],
 					proofs: [buildProof('p', 'npm test')],
 				},
@@ -1933,7 +1944,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 		try {
 			const sameFn = foreignCompiler.compile({
 				segments: ['fn1', 'same'],
-				task: buildReadyTask(),
+				directive: buildReadyDirective(),
 				outcomes: [buildOutcome(1, 'identical function ref agrees')],
 				proofs: [buildProof('p', 'npm test')],
 			})
@@ -1941,7 +1952,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 
 			const diffFn = foreignCompiler.compile({
 				segments: ['fn1', 'fn2'],
-				task: buildReadyTask(),
+				directive: buildReadyDirective(),
 				outcomes: [buildOutcome(1, 'distinct functions conflict')],
 				proofs: [buildProof('p', 'npm test')],
 			})
@@ -1950,7 +1961,7 @@ describe('BriefCompiler Wave 5 capacity, segmentation, conflicts, and option gua
 
 			const diffSym = foreignCompiler.compile({
 				segments: ['sym1', 'sym2'],
-				task: buildReadyTask(),
+				directive: buildReadyDirective(),
 				outcomes: [buildOutcome(1, 'distinct symbols conflict')],
 				proofs: [buildProof('p', 'npm test')],
 			})
@@ -1978,7 +1989,7 @@ describe('BriefCompiler degraded Interpretation fail-closed P0 guards', () => {
 
 			const singleBriefing = singleCompiler.compile({
 				text: 'migrate the stores',
-				task: buildReadyTask(),
+				directive: buildReadyDirective(),
 				outcomes: [buildOutcome(1, 'degraded single fails closed')],
 				proofs: [buildProof('checks pass', 'npm test')],
 			})
@@ -1992,7 +2003,7 @@ describe('BriefCompiler degraded Interpretation fail-closed P0 guards', () => {
 
 			const suppliedCrashBriefing = singleCompiler.compile({
 				interpretation: degradedSingle,
-				task: buildReadyTask(),
+				directive: buildReadyDirective(),
 				outcomes: [buildOutcome(1, 'supplied degraded fails closed')],
 				proofs: [buildProof('checks pass', 'npm test')],
 			})
@@ -2035,7 +2046,7 @@ describe('BriefCompiler degraded Interpretation fail-closed P0 guards', () => {
 		try {
 			const batchBriefing = batchCompiler.compile({
 				segments: ['Refactor code cleanly.', 'Second segment crashes extractor.'],
-				task: buildReadyTask(),
+				directive: buildReadyDirective(),
 				outcomes: [buildOutcome(1, 'partial batch crash fails closed')],
 				proofs: [buildProof('checks pass', 'npm test')],
 			})
