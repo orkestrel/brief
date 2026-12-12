@@ -74,13 +74,13 @@
 	"dependencies": {
 		"@orkestrel/contract": "^0.0.31",
 		"@orkestrel/emitter": "^0.0.23",
-		"@orkestrel/interpret": "^0.0.41",
+		"@orkestrel/interpret": "^0.0.42",
 		"@orkestrel/reason": "^0.0.30"
 	},
 	"devDependencies": {
 		"@microsoft/api-extractor": "^7.61.0",
 		"@orkestrel/guide": "^0.0.40",
-		"@orkestrel/probe": "^0.0.37",
+		"@orkestrel/probe": "^0.0.38",
 		"@orkestrel/scaffold": "^0.0.163",
 		"@orkestrel/test": "^0.0.59",
 		"@types/node": "^26.6.12",
