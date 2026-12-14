@@ -1,356 +1,237 @@
-import type { Guard } from '@orkestrel/contract'
+import type { EmitterHooks } from '@orkestrel/emitter'
 import type {
 	Brief,
-	BriefInput,
-	BriefManagerSnapshot,
-	Citation,
-	Directive,
-	DirectiveDomain,
-	DirectiveOperation,
-	Example,
-	Gap,
-	Given,
-	Manifest,
-	Outcome,
-	Output,
-	OutputFormat,
-	Proof,
-	Reference,
-	Risk,
-	RiskSeverity,
+	BriefAccess,
+	BriefClause,
+	BriefComparison,
+	BriefEntry,
+	BriefErrorCode,
+	BriefLockCondition,
+	BriefRecord,
+	BriefTrackerEventMap,
+	BriefTrackerOptions,
+	BriefVerifier,
+	BriefWire,
+	BriefWireDecision,
 } from './types.js'
 import {
-	andOf,
 	arrayOf,
 	boundsOf,
+	holds,
+	INTRINSICS,
 	isBoolean,
-	isAuditFault,
-	isInteger,
-	isNonEmptyString,
-	isSafeInteger,
+	isFiniteNumber,
+	isFunction,
+	isRecord,
 	isString,
 	literalOf,
 	recordOf,
+	stringOf,
+	unionOf,
 	whereOf,
 } from '@orkestrel/contract'
-import { isInterpretation } from '@orkestrel/interpret'
 import {
-	DIRECTIVE_DOMAINS,
-	DIRECTIVE_OPERATIONS,
-	LINE_BREAK_PATTERN,
-	OUTPUT_FORMATS,
-	RISK_SEVERITIES,
+	BRIEF_ACCESSES,
+	BRIEF_COMPARISONS,
+	BRIEF_ERROR_CODES,
+	BRIEF_LOCK_CONDITIONS,
+	BRIEF_VERIFIERS,
+	BRIEF_WIRE_DECISIONS,
+	ID_PATTERN,
+	SINGLE_LINE_PATTERN,
 } from './constants.js'
 
-/**
- * Checks whether the value is a string holding no line terminator, empty included.
- *
- * @remarks
- * `briefToMarkdown` renders each brief field as ONE markdown row, so a field carrying a
- * line break would fabricate a heading or an extra manifest row — which is how a rendered
- * prompt and `briefToDispatch`'s path sets could disagree about the same brief.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a string holding no line terminator, empty included; false
- *   otherwise.
- */
-export const isText: Guard<string> = (value: unknown): value is string =>
-	isString(value) && !LINE_BREAK_PATTERN.test(value)
-
-/**
- * Checks whether the value is a non-empty string holding no line terminator.
- *
- * @remarks
- * The shape of nearly every brief field: a path, a note, a statement, a rule, and a command
- * all narrow through it.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a non-empty string holding no line terminator; false otherwise.
- */
-export const isLine: Guard<string> = andOf(isNonEmptyString, isText)
-
-/**
- * Checks whether the value is one of the `DirectiveOperation` literals.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is one of the `DirectiveOperation` literals; false otherwise.
- */
-export const isDirectiveOperation: Guard<DirectiveOperation> = literalOf(DIRECTIVE_OPERATIONS)
-
-/**
- * Checks whether the value is one of the `DirectiveDomain` literals.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is one of the `DirectiveDomain` literals; false otherwise.
- */
-export const isDirectiveDomain: Guard<DirectiveDomain> = literalOf(DIRECTIVE_DOMAINS)
-
-/**
- * Checks whether the value is one of the `OutputFormat` literals.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is one of the `OutputFormat` literals; false otherwise.
- */
-export const isOutputFormat: Guard<OutputFormat> = literalOf(OUTPUT_FORMATS)
-
-/**
- * Checks whether the value is one of the `RiskSeverity` literals.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is one of the `RiskSeverity` literals; false otherwise.
- */
-export const isRiskSeverity: Guard<RiskSeverity> = literalOf(RISK_SEVERITIES)
-
-/**
- * Checks whether the value is a well-formed `Directive` — both vocabularies closed, statement one line.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Directive`; false otherwise.
- */
-export const isDirective: Guard<Directive> = recordOf({
-	operation: isDirectiveOperation,
-	domain: isDirectiveDomain,
-	statement: isLine,
+/** Checks whether a value is a single-line string containing zero line breaks. */
+export const isText: (value: unknown) => value is string = stringOf({
+	pattern: SINGLE_LINE_PATTERN,
 })
 
-/**
- * Checks whether the value is a well-formed `Reference` — both members required, both single-line.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Reference`; false otherwise.
- */
-export const isReference: Guard<Reference> = recordOf({
-	path: isLine,
-	note: isLine,
+/** Checks whether a value is a non-empty single-line string containing zero line breaks. */
+export const isLine: (value: unknown) => value is string = stringOf({
+	min: 1,
+	pattern: SINGLE_LINE_PATTERN,
 })
 
-/**
- * Checks whether the value is a well-formed `Manifest`.
- *
- * @remarks
- * Partition presence only — disjointness is `validateBrief`'s semantic pass.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Manifest`; false otherwise.
- */
-export const isManifest: Guard<Manifest> = recordOf({
-	read: arrayOf(isReference),
-	edit: arrayOf(isReference),
-	locked: arrayOf(isReference),
-	forbidden: arrayOf(isReference),
+/** Checks whether a value is a valid single-token brief identifier string. */
+export const isBriefId: (value: unknown) => value is string = stringOf({
+	min: 1,
+	pattern: ID_PATTERN,
 })
 
-/**
- * Checks whether the value is a well-formed `Outcome` — `rank` a positive integer.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Outcome`; false otherwise.
- */
-export const isOutcome: Guard<Outcome> = recordOf({
-	rank: andOf(isInteger, boundsOf(1)),
-	text: isLine,
-	required: isBoolean,
+/** Checks whether a value is a 16-character single-line digest string. */
+export const isBriefHash: (value: unknown) => value is string = stringOf({
+	min: 16,
+	max: 16,
+	pattern: SINGLE_LINE_PATTERN,
 })
 
-/**
- * Checks whether the value is a well-formed `Given` — its `value` may be empty but stays one line.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Given`; false otherwise.
- */
-export const isGiven: Guard<Given> = recordOf({
-	category: isLine,
-	name: isLine,
-	value: isText,
+/** Checks whether a value is a valid {@link BriefAccess} literal. */
+export const isBriefAccess: (value: unknown) => value is BriefAccess = literalOf(BRIEF_ACCESSES)
+
+/** Checks whether a value is a valid {@link BriefVerifier} literal. */
+export const isBriefVerifier: (value: unknown) => value is BriefVerifier =
+	literalOf(BRIEF_VERIFIERS)
+
+/** Checks whether a value is a valid {@link BriefComparison} literal. */
+export const isBriefComparison: (value: unknown) => value is BriefComparison =
+	literalOf(BRIEF_COMPARISONS)
+
+/** Checks whether a value is a valid {@link BriefLockCondition} literal. */
+export const isBriefLockCondition: (value: unknown) => value is BriefLockCondition =
+	literalOf(BRIEF_LOCK_CONDITIONS)
+
+/** Checks whether a value is a valid {@link BriefErrorCode} literal. */
+export const isBriefErrorCode: (value: unknown) => value is BriefErrorCode =
+	literalOf(BRIEF_ERROR_CODES)
+
+/** Checks whether a value is a valid {@link BriefWireDecision} literal. */
+export const isBriefWireDecision: (value: unknown) => value is BriefWireDecision =
+	literalOf(BRIEF_WIRE_DECISIONS)
+
+/** Checks whether a value conforms to {@link BriefClause}. */
+export const isBriefClause: (value: unknown) => value is BriefClause = recordOf({
+	metric: isLine,
+	operator: isBriefComparison,
+	value: isFiniteNumber,
 })
 
-/**
- * Checks whether the value is a well-formed `Example`.
- *
- * @remarks
- * An exemplar's two sides are the ONLY members a brief lets span lines, because they
- * carry code. `briefToMarkdown` fences them rather than rendering them as a row.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Example`; false otherwise.
- */
-export const isExample: Guard<Example> = recordOf(
+/** Checks whether a value conforms to the closed {@link Brief} specification contract. */
+export const isBrief: (value: unknown) => value is Brief = recordOf(
 	{
-		input: isNonEmptyString,
-		output: isNonEmptyString,
-		note: isLine,
-	},
-	['note'],
-)
-
-/**
- * Checks whether the value is a well-formed `Citation` — every member single-line.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Citation`; false otherwise.
- */
-export const isCitation: Guard<Citation> = recordOf({
-	name: isLine,
-	url: isLine,
-	note: isLine,
-})
-
-/**
- * Checks whether the value is a well-formed `Gap`.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Gap`; false otherwise.
- */
-export const isGap: Guard<Gap> = recordOf(
-	{
-		field: isLine,
-		question: isLine,
-		blocking: isBoolean,
-		candidates: arrayOf(isLine),
-		fault: isAuditFault,
-	},
-	['candidates', 'fault'],
-)
-
-/**
- * Checks whether the value is a well-formed `Risk` — `severity` on the closed vocabulary.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Risk`; false otherwise.
- */
-export const isRisk: Guard<Risk> = recordOf({
-	severity: isRiskSeverity,
-	text: isLine,
-	mitigation: isLine,
-})
-
-/**
- * Checks whether the value is a well-formed `Output` — `format` on the closed vocabulary.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Output`; false otherwise.
- */
-export const isOutput: Guard<Output> = recordOf(
-	{
-		format: isOutputFormat,
-		sections: arrayOf(isLine),
-		include: arrayOf(isLine),
-		exclude: arrayOf(isLine),
-	},
-	['sections', 'include', 'exclude'],
-)
-
-/**
- * Checks whether the value is a well-formed `Proof`.
- *
- * @param value - The value to inspect.
- * @returns True if `value` is a well-formed `Proof`; false otherwise.
- */
-export const isProof: Guard<Proof> = recordOf({
-	text: isLine,
-	command: isLine,
-})
-
-/**
- * Checks whether the value satisfies the whole exact-record `Brief` contract.
- *
- * @remarks
- * Every section must be present; an extra key fails. `trace` and `hash` are the only
- * optional members, because `pinBrief` rather than the author fills them.
- *
- * @param value - The value to inspect.
- * @returns True if `value` satisfies the whole exact-record `Brief` contract; false otherwise.
- */
-export const isBrief: Guard<Brief> = recordOf(
-	{
-		directive: isDirective,
-		authority: arrayOf(isReference),
-		manifest: isManifest,
-		outcomes: arrayOf(isOutcome),
+		goal: isLine,
+		outcomes: whereOf(
+			arrayOf(
+				recordOf(
+					{
+						id: isBriefId,
+						text: isLine,
+						proof: recordOf(
+							{
+								verifier: isBriefVerifier,
+								text: isLine,
+								target: isLine,
+								clause: isBriefClause,
+								canary: isBriefId,
+							},
+							['target', 'clause', 'canary'],
+						),
+						optional: isBoolean,
+					},
+					['proof', 'optional'],
+				),
+			),
+			(outcomes) => outcomes.length >= 1,
+		),
+		references: arrayOf(
+			recordOf(
+				{
+					target: isLine,
+					access: isBriefAccess,
+					note: isLine,
+					name: isLine,
+					authoritative: isBoolean,
+				},
+				['name', 'authoritative'],
+			),
+		),
 		rules: arrayOf(isLine),
-		invariants: arrayOf(isLine),
-		givens: arrayOf(isGiven),
-		examples: arrayOf(isExample),
-		assumptions: arrayOf(isLine),
-		citations: arrayOf(isCitation),
-		gaps: arrayOf(isGap),
-		risks: arrayOf(isRisk),
-		output: isOutput,
-		proofs: arrayOf(isProof),
-		trace: isLine,
-		hash: isLine,
+		givens: arrayOf(recordOf({ name: isLine, value: isLine })),
+		examples: arrayOf(recordOf({ input: isString, output: isString, note: isLine }, ['note'])),
+		gaps: arrayOf(
+			recordOf(
+				{ id: isBriefId, question: isLine, candidates: arrayOf(isLine), assumption: isLine },
+				['candidates', 'assumption'],
+			),
+		),
+		limits: arrayOf(
+			recordOf(
+				{
+					id: isBriefId,
+					text: isLine,
+					cap: boundsOf(0),
+					unit: isLine,
+					clauses: arrayOf(isBriefClause),
+					lock: recordOf({ target: isLine, condition: isBriefLockCondition }),
+				},
+				['cap', 'unit', 'clauses', 'lock'],
+			),
+		),
+		context: isString,
+		output: isString,
+		parent: isBriefHash,
 	},
-	['trace', 'hash'],
+	['references', 'rules', 'givens', 'examples', 'gaps', 'limits', 'context', 'output', 'parent'],
 )
 
-/**
- * Checks whether the value satisfies the whole exact-record `BriefInput` contract.
- *
- * @remarks
- * All 17 keys are optional, so `{}` satisfies `BriefInput` structurally. Global Layer 0
- * sniffers must use `isBrief` rather than `isBriefInput` to recognize a complete brief.
- *
- * @param value - The value to inspect.
- * @returns True if `value` satisfies the whole exact-record `BriefInput` contract; false
- *   otherwise.
- *
- * @example
- * ```ts
- * import { isBriefInput } from '@orkestrel/brief'
- *
- * isBriefInput({ text: 'Refactor the store.' }) // true
- * isBriefInput({}) // true — every key is optional
- * isBriefInput({ surplus: 1 }) // false — unknown key refused
- * ```
- */
-export const isBriefInput: Guard<BriefInput> = recordOf(
+/** Checks whether a value conforms to any {@link BriefEntry} union member. */
+export const isBriefEntry: (value: unknown) => value is BriefEntry = unionOf(
+	recordOf(
+		{
+			event: literalOf(['settle']),
+			outcome: isBriefId,
+			met: isBoolean,
+			evidence: isText,
+			truncated: isBoolean,
+			artifact: isLine,
+			metrics: (value: unknown): value is Readonly<Record<string, number>> =>
+				holds(
+					() =>
+						isRecord(value) &&
+						INTRINSICS.keys(value).every((key) =>
+							isFiniteNumber(INTRINSICS.reflect.read(value, key)),
+						),
+				),
+		},
+		['truncated', 'artifact', 'metrics'],
+	),
+	recordOf(
+		{ event: literalOf(['ask']), id: isBriefId, question: isLine, candidates: arrayOf(isLine) },
+		['candidates'],
+	),
+	recordOf({ event: literalOf(['decide']), gap: isBriefId, answer: isLine }),
+	recordOf({ event: literalOf(['note']), text: isLine }),
+	recordOf({ event: literalOf(['spend']), limit: isBriefId, amount: boundsOf(0) }),
+	recordOf({ event: literalOf(['trip']), limit: isBriefId, evidence: isLine }),
+	recordOf(
+		{ event: literalOf(['lock']), limit: isBriefId, satisfied: isBoolean, evidence: isLine },
+		['evidence'],
+	),
+)
+
+/** Checks whether a value conforms to {@link BriefRecord}. */
+export const isBriefRecord: (value: unknown) => value is BriefRecord = recordOf({
+	brief: isBrief,
+	hash: isBriefHash,
+	entries: arrayOf(isBriefEntry),
+})
+
+/** Checks whether a value conforms to {@link BriefWire}. */
+export const isBriefWire: (value: unknown) => value is BriefWire = recordOf(
 	{
-		text: isString,
-		segments: arrayOf(isString),
-		interpretation: isInterpretation,
-		directive: isDirective,
-		authority: arrayOf(isReference),
-		manifest: isManifest,
-		outcomes: arrayOf(isOutcome),
-		rules: arrayOf(isLine),
-		invariants: arrayOf(isLine),
-		givens: arrayOf(isGiven),
-		examples: arrayOf(isExample),
-		assumptions: arrayOf(isLine),
-		citations: arrayOf(isCitation),
-		gaps: arrayOf(isGap),
-		risks: arrayOf(isRisk),
-		output: isOutput,
-		proofs: arrayOf(isProof),
+		witnesses: arrayOf(
+			unionOf(
+				recordOf({
+					witness: literalOf(['check']),
+					field: isBriefId,
+					left: isLine,
+					right: isLine,
+					relation: literalOf(['same', 'differ']),
+				}),
+				recordOf({ witness: literalOf(['readings']), field: isBriefId, values: arrayOf(isLine) }),
+			),
+		),
+		record: isRecord,
+		decision: isBriefWireDecision,
+	},
+	['record', 'decision'],
+)
+
+/** Checks whether a value conforms to {@link BriefTrackerOptions}. */
+export const isBriefTrackerOptions: (value: unknown) => value is BriefTrackerOptions = recordOf(
+	{
+		entries: arrayOf(isBriefEntry),
+		on: (value: unknown): value is EmitterHooks<BriefTrackerEventMap> => isRecord(value),
+		error: isFunction,
 	},
 	true,
-)
-
-/**
- * Checks whether the value is a valid {@link BriefManagerSnapshot} with unique record ids and safe positive versions.
- *
- * @param value - The value to inspect.
- * @returns True if `value` satisfies the `BriefManagerSnapshot` contract; false otherwise.
- *
- * @example
- * ```ts
- * import { isBriefManagerSnapshot } from '@orkestrel/brief'
- *
- * isBriefManagerSnapshot({ records: [] }) // true
- * isBriefManagerSnapshot({ records: [{ id: 'x' }] }) // false
- * ```
- */
-export const isBriefManagerSnapshot: Guard<BriefManagerSnapshot> = whereOf(
-	recordOf({
-		records: arrayOf(
-			recordOf({
-				id: isLine,
-				brief: isBrief,
-				version: andOf(isSafeInteger, boundsOf(1)),
-				hash: isLine,
-			}),
-		),
-	}),
-	(snapshot): snapshot is BriefManagerSnapshot =>
-		new Set(snapshot.records.map((entry) => entry.id)).size === snapshot.records.length,
 )

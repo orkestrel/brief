@@ -8,7 +8,14 @@ describe('resolveBriefMatrixDirectory', () => {
 	it('resolves the tracked matrices fixture directory with the package scopes', () => {
 		const directory = resolveBriefMatrixDirectory()
 		expect(existsSync(directory)).toBe(true)
-		expect(existsSync(join(directory, 'readiness.md'))).toBe(true)
-		expect(listMatrices(directory)).toStrictEqual(['manager', 'readiness'])
+		expect(existsSync(join(directory, 'standing.md'))).toBe(true)
+		expect(listMatrices(directory)).toStrictEqual([
+			'admission',
+			'limit',
+			'revision',
+			'standing',
+			'tracker',
+			'wire',
+		])
 	})
 })

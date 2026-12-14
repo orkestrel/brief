@@ -1,122 +1,129 @@
-import type { ContractInterface, Infer } from '@orkestrel/contract'
+import type { ContractInterface, ContractShape } from '@orkestrel/contract'
 import type {
-	BriefManagerInterface,
-	BriefManagerOptions,
-	BriefCompilerInterface,
-	BriefCompilerOptions,
+	Brief,
+	BriefTrackerInterface,
+	BriefTrackerOptions,
+	EntryContractOptions,
 } from './types.js'
-import { createContract } from '@orkestrel/contract'
-import { BriefManager } from './BriefManager.js'
-import { BriefCompiler } from './BriefCompiler.js'
-import { briefShape } from './shapers.js'
+import {
+	arrayOf,
+	arrayShape,
+	booleanShape,
+	createContract,
+	defaultOption,
+	literalOf,
+	literalShape,
+	numberShape,
+	objectShape,
+	oneOfShape,
+	optionalShape,
+	optionFaultToError,
+	recordShape,
+	resolveOptionFields,
+} from '@orkestrel/contract'
+import { BRIEF_EVENTS, MODEL_EVENTS } from './constants.js'
+import { BriefError } from './errors.js'
+import { briefIdShape, briefShape, lineShape, textShape } from './shapers.js'
+import { BriefTracker } from './trackers/BriefTracker.js'
 
-/**
- * Creates a compilation orchestrator.
- *
- * @remarks
- * With no engines supplied the compiler wires its own: a default `createInterpret()`
- * (empty vocabularies, so `options.actions` / `options.domains` drive `deriveDirective`) and a
- * `createReason` carrying one `LogicalReasoner` for the gate. Pass your own to share
- * instances or observe their emitters — the compiler destroys ONLY what it created.
- *
- * @param options - Engines to borrow, the `actions` and `domains` intent vocabularies, and
- * emitter hooks.
- * @returns A working {@link BriefCompilerInterface}.
- *
- * @example Compile and project a brief
- * ```ts
- * import {
- * 	briefToGoal,
- * 	briefToMarkdown,
- * 	buildDirective,
- * 	buildOutcome,
- * 	buildProof,
- * 	createBriefCompiler,
- * } from '@orkestrel/brief'
- *
- * const compiler = createBriefCompiler()
- *
- * const briefing = compiler.compile({
- * 	directive: buildDirective('refactor', 'code', 'Refactor useForm to native browser form APIs.'),
- * 	authority: [{ path: 'AGENTS.md', note: 'project law; wins every conflict' }],
- * 	manifest: {
- * 		read: [
- * 			{ path: 'AGENTS.md', note: 'project law; wins every conflict' },
- * 			{ path: 'guides/browser.md', note: 'the composable contract' },
- * 		],
- * 		edit: [{ path: 'src/browser/composables/useForm.ts', note: 'the composable being refactored' }],
- * 		locked: [{ path: 'src/browser/types.ts', note: 'the published contract' }],
- * 		forbidden: [{ path: 'app/**', note: 'out of scope' }],
- * 	},
- * 	outcomes: [buildOutcome(1, 'useForm uses native FormData with no behavior change')],
- * 	proofs: [buildProof('type-check and lint pass', 'npm run check')],
- * })
- *
- * briefing.brief !== undefined // true — the brief is present exactly when the gate passed
- * if (briefing.brief !== undefined) {
- * 	briefToMarkdown(briefing.brief) // the copy-ready agent prompt
- * 	briefToGoal(briefing.brief) // the /goal completion condition
- * }
- *
- * compiler.emitter.on('block', (questions) => questions.length)
- * compiler.destroy()
- * ```
- *
- * @example
- * ```ts
- * import { createBriefCompiler } from '@orkestrel/brief'
- *
- * const compiler = createBriefCompiler({ actions: { refactor: 'refactor' }, domains: { code: 'code' } })
- * compiler.destroy()
- * ```
- */
-export function createBriefCompiler(options?: BriefCompilerOptions): BriefCompilerInterface {
-	return new BriefCompiler(options)
+/** Creates a {@link BriefTrackerInterface} tracking append-only entries over one immutable {@link Brief}. */
+export function createBriefTracker(
+	brief: Brief,
+	options?: BriefTrackerOptions,
+): BriefTrackerInterface {
+	return new BriefTracker(brief, options)
 }
 
-/**
- * Creates a brief registry.
- *
- * @param options - An optional seed collection plus emitter hooks.
- * @returns A working {@link BriefManagerInterface}.
- *
- * @example
- * ```ts
- * import { createBriefManager } from '@orkestrel/brief'
- *
- * const briefs = createBriefManager()
- * briefs.count // 0
- * briefs.destroy()
- * ```
- */
-export function createBriefManager(options?: BriefManagerOptions): BriefManagerInterface {
-	return new BriefManager(options)
-}
-
-/**
- * Compiles `briefShape` into a guard, parser, JSON Schema, and seeded generator bundle.
- *
- * @remarks
- * The schema is what a tool boundary needs — hand it to `schemaToParameters` — and
- * `generate(seededRandom(n))` yields a reproducible on-contract brief for tests. This
- * bundle and the hand-composed `isBrief` are two independent mechanisms over one
- * vocabulary; `tests/src/core/shapers.test.ts` is what holds them in lockstep.
- *
- * Definitions cross through `is`, never the coercing `parse`. The return type is inferred
- * from the composed shape.
- *
- * @returns A typed contract for the published brief shape.
- *
- * @example
- * ```ts
- * import { createBriefContract } from '@orkestrel/brief'
- * import { schemaToParameters, seededRandom } from '@orkestrel/contract'
- *
- * const contract = createBriefContract()
- * schemaToParameters(contract.schema) // the open tool-parameters record, no `as` anywhere
- * contract.generate(seededRandom(42)) // a reproducible on-contract brief
- * ```
- */
-export function createBriefContract(): ContractInterface<Infer<typeof briefShape>> {
+/** Compiles the full contract bundle (`schema`, `is`, `parse`, `generate`) for {@link Brief} values. */
+export function createBriefContract(): ContractInterface<Brief> {
 	return createContract(briefShape)
+}
+
+/** Compiles a brief-specific entry contract narrowing `outcome`, `gap`, and `limit` literals to `brief`. */
+export function createEntryContract(
+	brief: Brief,
+	options?: EntryContractOptions,
+): ContractInterface<unknown> {
+	const { events } = resolveOptionFields(
+		options,
+		{ events: defaultOption(arrayOf(literalOf(BRIEF_EVENTS)), MODEL_EVENTS) },
+		{
+			door: 'createEntryContract',
+			refuse: (fault) =>
+				new BriefError(optionFaultToError(fault, 'createEntryContract').message, {
+					code: 'INVALID',
+					context: { path: fault.path },
+				}),
+		},
+	)
+	const allowed = new Set(events)
+	const outcomeIds = brief.outcomes.map((o) => o.id)
+	const gapIds = (brief.gaps ?? []).map((g) => g.id)
+	const limits = brief.limits ?? []
+	const limitIds = limits.map((l) => l.id)
+	const spendIds = limits.filter((l) => l.cap !== undefined).map((l) => l.id)
+	const lockIds = limits.filter((l) => l.lock !== undefined).map((l) => l.id)
+	const branches: ContractShape[] = []
+
+	if (allowed.has('settle') && outcomeIds.length > 0) {
+		branches.push(
+			objectShape({
+				event: literalShape(['settle']),
+				outcome: literalShape(outcomeIds),
+				met: booleanShape(),
+				evidence: textShape,
+				truncated: optionalShape(booleanShape()),
+				artifact: optionalShape(lineShape),
+				metrics: optionalShape(recordShape(numberShape())),
+			}),
+		)
+	}
+	if (allowed.has('ask'))
+		branches.push(
+			objectShape({
+				event: literalShape(['ask']),
+				id: briefIdShape,
+				question: lineShape,
+				candidates: optionalShape(arrayShape(lineShape)),
+			}),
+		)
+	if (allowed.has('decide') && gapIds.length > 0)
+		branches.push(
+			objectShape({
+				event: literalShape(['decide']),
+				gap: literalShape(gapIds),
+				answer: lineShape,
+			}),
+		)
+	if (allowed.has('note'))
+		branches.push(objectShape({ event: literalShape(['note']), text: lineShape }))
+	if (allowed.has('spend') && spendIds.length > 0)
+		branches.push(
+			objectShape({
+				event: literalShape(['spend']),
+				limit: literalShape(spendIds),
+				amount: numberShape({ min: 0 }),
+			}),
+		)
+	if (allowed.has('trip') && limitIds.length > 0)
+		branches.push(
+			objectShape({
+				event: literalShape(['trip']),
+				limit: literalShape(limitIds),
+				evidence: lineShape,
+			}),
+		)
+	if (allowed.has('lock') && lockIds.length > 0)
+		branches.push(
+			objectShape({
+				event: literalShape(['lock']),
+				limit: literalShape(lockIds),
+				satisfied: booleanShape(),
+				evidence: optionalShape(lineShape),
+			}),
+		)
+	const first = branches[0]
+	if (first === undefined)
+		throw new BriefError('Missing branch', { code: 'INVALID', context: { field: 'events' } })
+	return createContract(branches.length === 1 ? first : oneOfShape(...branches))
 }

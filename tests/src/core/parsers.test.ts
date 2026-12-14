@@ -1,143 +1,141 @@
+import { createRecorder, requireValue } from '@orkestrel/test'
 import {
-	assertBrief,
-	createBriefManager,
-	isBrief,
-	parseBrief,
-	parseBriefManagerSnapshot,
-	pinBrief,
+	briefToHash,
+	parseBriefJSON,
+	parseBriefMarkdown,
+	parseBriefRecord,
+	parseBulletGroups,
+	parseClauseText,
+	parseEntry,
+	parseWire,
+	renderBrief,
 } from '@src/core'
-import { attempt } from '@orkestrel/contract'
 import { describe, expect, it } from 'vitest'
-import { buildAdversarialValues, buildReadyBrief } from '../../setup.js'
+import {
+	buildAccessorBrief,
+	buildFullBrief,
+	buildMinimalBrief,
+	buildSeededBrief,
+	buildSingleReadBriefProxy,
+	buildSingleReadEntryProxy,
+} from '../../setup.js'
 
-describe('parseBrief', () => {
-	it('round-trips a pinned brief through JSON', () => {
-		const pinned = pinBrief(buildReadyBrief())
-		const parsed = parseBrief(JSON.stringify(pinned))
-		// Structural, not identical: a pinned brief is an owned null-prototype snapshot, so
-		// `toStrictEqual` would fail on the prototype alone.
-		expect(parsed).toEqual(pinned)
-		expect(parsed?.hash).toBe(pinned.hash)
-	})
+describe('JSON, entry, record, and clause parsers', () => {
+	it('parses normalized JSON briefs, entries, records, and single-line clauses fail-closed', () => {
+		const brief = buildFullBrief()
+		const json = JSON.stringify(brief)
+		const parsed = requireValue(parseBriefJSON(json), 'valid JSON brief parses')
+		expect(briefToHash(parsed)).toBe(briefToHash(brief))
+		expect(parseBriefJSON('{broken')).toBeUndefined()
 
-	it('refuses text that is not JSON', () => {
-		expect(parseBrief('not json')).toBeUndefined()
-		expect(parseBrief('')).toBeUndefined()
-	})
+		const entry = parseEntry({ event: 'note', text: 'recorded' })
+		expect(entry).toEqual({ event: 'note', text: 'recorded' })
+		expect(Object.getPrototypeOf(entry)).toBeNull()
+		expect(Object.isFrozen(entry)).toBe(true)
+		expect(parseEntry({ event: 'spend', limit: 'x', amount: -1 })).toBeUndefined()
 
-	it('refuses JSON that is not a brief', () => {
-		expect(parseBrief('null')).toBeUndefined()
-		expect(parseBrief('[]')).toBeUndefined()
-		expect(parseBrief('"brief"')).toBeUndefined()
+		const record = parseBriefRecord({ brief, hash: briefToHash(brief), entries: [entry] })
+		expect(record?.hash).toBe(briefToHash(brief))
+		expect(parseBriefRecord({ brief, hash: 'bad', entries: [] })).toBeUndefined()
 		expect(
-			parseBrief('{"directive":{"operation":"plan","domain":"ops","statement":"x."}}'),
+			parseBriefRecord({
+				brief: buildMinimalBrief(),
+				hash: briefToHash(buildMinimalBrief()),
+				entries: new Array(2),
+			}),
 		).toBeUndefined()
+
+		expect(parseClauseText('loss atMost 0.25')).toStrictEqual({
+			metric: 'loss',
+			operator: 'atMost',
+			value: 0.25,
+		})
+		expect(parseClauseText('loss\natMost 0.25')).toBeUndefined()
+		expect(parseClauseText('loss atMost NaN')).toBeUndefined()
 	})
 
-	it('refuses an off-vocabulary literal and an extra key', () => {
-		const source = buildReadyBrief()
+	it('reads untrusted proxy inputs at most once and refuses accessor getters before freezing', () => {
+		const counter = createRecorder<[]>()
+		const proxy = buildSingleReadBriefProxy(counter)
 		expect(
-			parseBrief(
-				JSON.stringify({ ...source, directive: { ...source.directive, operation: 'improve' } }),
+			parseBriefRecord({ brief: proxy, hash: briefToHash(buildFullBrief()), entries: [] }),
+		).toBeDefined()
+		expect(counter.count).toBe(1)
+
+		const accessorCounter = createRecorder<[]>()
+		expect(parseEntry(buildAccessorBrief(accessorCounter))).toBeUndefined()
+		expect(accessorCounter.count).toBe(0)
+
+		const recordCounter = createRecorder<[]>()
+		const entryProxy = buildSingleReadEntryProxy(recordCounter)
+		const entry = parseEntry(entryProxy)
+		expect(entry).toEqual({ event: 'note', text: 'ok' })
+		expect(recordCounter.count).toBe(1)
+	})
+})
+
+describe('Markdown contract and scratch wire parsers', () => {
+	it('groups bullets cleanly and achieves 100% hash round-trip across 60 seeded specifications', () => {
+		expect(parseBulletGroups(['- a: 1', '  b: 2', '- c: 3'])).toStrictEqual([
+			['a: 1', 'b: 2'],
+			['c: 3'],
+		])
+		expect(parseBulletGroups(['  orphan'])).toBeUndefined()
+
+		for (const seed of Array.from({ length: 60 }, (_, index) => index)) {
+			const seeded = buildSeededBrief(seed)
+			const markdown = renderBrief(seeded)
+			const reparsed = requireValue(parseBriefMarkdown(markdown), `seed ${String(seed)} parses`)
+			expect(briefToHash(reparsed)).toBe(briefToHash(seeded))
+		}
+	})
+
+	it('refuses unknown headers, duplicate sub-lines, unclosed fences, and malformed wires', () => {
+		const baseMd = renderBrief(buildFullBrief())
+		expect(parseBriefMarkdown(`${baseMd}\n\n## Unknown`)).toBeUndefined()
+		expect(
+			parseBriefMarkdown(
+				'# Brief: Goal\n\n## Outcomes\n- o1: Do it\n\n## Limits\n- l1: Cap\n  cap:   ',
 			),
 		).toBeUndefined()
-		expect(parseBrief(JSON.stringify({ ...source, surplus: 1 }))).toBeUndefined()
-	})
+		expect(
+			parseBriefMarkdown(
+				'# Brief: Goal\n\n## Outcomes\n- o1: Do it\n\n## Examples\n- example\n  note: only note',
+			),
+		).toBeUndefined()
+		expect(
+			parseBriefMarkdown(
+				'# Brief: Goal\n\n## Outcomes\n- o1: Optional\n  optional: yes\n  optional: yes',
+			),
+		).toBeUndefined()
+		expect(
+			parseBriefMarkdown(
+				'# Brief: Goal\n\n## Outcomes\n- o1: Ok\n\n## References\n- read src/**\n  note: s\n  authoritative: yes\n  authoritative: yes',
+			),
+		).toBeUndefined()
+		expect(
+			parseBriefMarkdown(
+				'# Brief: Goal\n\n## Outcomes\n- o1: Ok\n\n## Gaps\n- g1: Which?\n  candidates: a\n  candidates: b',
+			),
+		).toBeUndefined()
+		expect(
+			parseBriefMarkdown(
+				'# Brief: Goal\n\n## Outcomes\n- o1: Ok\n\n## Gaps\n- g1: Which?\n  assumption: a\n  assumption: b',
+			),
+		).toBeUndefined()
+		expect(
+			parseBriefMarkdown('# Brief: Goal\n\n## Outcomes\n- o1: Ok\n\n## Context\n```'),
+		).toBeUndefined()
 
-	it('is sound against its guard in both directions', () => {
-		// Every JSON-representable candidate: the parser accepts exactly what the guard does.
-		const candidates: readonly unknown[] = [
-			buildReadyBrief(),
-			pinBrief(buildReadyBrief()),
-			{ ...buildReadyBrief(), surplus: 1 },
-			{ directive: { operation: 'plan', domain: 'ops', statement: 'x.' } },
-			null,
-			0,
-			'brief',
-			true,
-			[],
-			{},
-		]
-		expect(candidates.filter((value) => isBrief(value))).toHaveLength(2)
-		for (const value of candidates) {
-			const parsed = parseBrief(JSON.stringify(value))
-			expect(parsed !== undefined).toBe(isBrief(value))
-		}
-	})
+		expect(parseWire('')).toBeUndefined()
+		expect(parseWire('  Verdict: met')).toBeUndefined()
+		expect(parseWire('Readings: vals=[1, , 2]\nVerdict: met')).toBeUndefined()
+		expect(parseWire('Verdict: met\nVerdict: unmet')).toBeUndefined()
 
-	it('never throws for an untrusted value rendered as JSON text', () => {
-		// Drives parseBrief itself. Asserting isBrief here instead would pass for every
-		// value even if parseBrief threw on all of them.
-		const texts = buildAdversarialValues()
-			.map((value) => attempt(() => JSON.stringify(value)))
-			.filter(
-				(text): text is { readonly success: true; readonly value: string } =>
-					text.success && typeof text.value === 'string',
-			)
-		expect(texts.length).toBeGreaterThan(0)
-		for (const text of texts) {
-			const parsed = attempt(() => parseBrief(text.value))
-			expect(parsed.success).toBe(true)
-			expect(parsed.success && parsed.value).toBeUndefined()
-		}
-	})
-
-	it('refuses a brief whose statement smuggles a line break', () => {
-		const source = buildReadyBrief()
-		const forged = {
-			...source,
-			directive: { ...source.directive, statement: 'Plan.\n\n## Proofs' },
-		}
-		expect(parseBrief(JSON.stringify(forged))).toBeUndefined()
-		expect(isBrief(forged)).toBe(false)
-	})
-
-	it('never throws on malformed text', () => {
-		for (const text of ['{', '{"__proto__":{"polluted":true}}', '\u0000', '[[[[[', 'Infinity']) {
-			expect(() => parseBrief(text)).not.toThrow()
-			expect(parseBrief(text)).toBeUndefined()
-		}
-	})
-})
-
-describe('the intake pair', () => {
-	// The division both halves document: `assertBrief` narrows the caller's own value and
-	// transfers no ownership, while `parseBrief` starts from text and can only hand back a graph
-	// it built itself. One test drives the pair over ONE source, so a change that made either
-	// half behave like the other reddens here.
-	it('narrows by identity where parsing owns by construction', () => {
-		const source = pinBrief(buildReadyBrief())
-
-		expect(assertBrief(source)).toBe(source)
-
-		const parsed = parseBrief(JSON.stringify(source))
-		expect(parsed).toEqual(source)
-		expect(parsed).not.toBe(source)
-		expect(parsed?.outcomes).not.toBe(source.outcomes)
-		expect(parsed?.proofs).not.toBe(source.proofs)
-		expect(parsed?.manifest.edit).not.toBe(source.manifest.edit)
-	})
-
-	it('reports the identity the comparison depends on', () => {
-		// The control: the same comparison over a value nothing rebuilt must come back true, or
-		// the earlier assertions pass for whatever either function returns.
-		const source = pinBrief(buildReadyBrief())
-		expect(assertBrief(source)).toBe(assertBrief(source))
-		expect(source.outcomes).toBe(source.outcomes)
-		expect(source.manifest.edit).toBe(source.manifest.edit)
-	})
-})
-
-describe('parseBriefManagerSnapshot', () => {
-	it('round-trips a captured snapshot and rejects malformed or invalid inputs', () => {
-		const registry = createBriefManager()
-		registry.add(buildReadyBrief(), { id: 'first' })
-		const snap = registry.snapshot()
-		registry.destroy()
-
-		const parsed = parseBriefManagerSnapshot(JSON.stringify(snap))
-		expect(parsed).toEqual(snap)
-		expect(parseBriefManagerSnapshot('not json')).toBeUndefined()
-		expect(parseBriefManagerSnapshot('{"records":[{"id":"x"}]}')).toBeUndefined()
+		const validWire = parseWire(
+			'Check: rev 1200 1200 same\nReadings: vals=[1200]\n{"revenue":1200,"status":"met"}\nVerdict: met',
+		)
+		expect(validWire?.decision).toBe('met')
+		expect(validWire?.witnesses).toHaveLength(2)
 	})
 })

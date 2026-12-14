@@ -1,61 +1,84 @@
 # @orkestrel/brief
 
-> The specification compiler: a synchronous, deterministic pipeline that resolves a rough
-> request into a `Brief` — a closed, content-hashed execution contract another agent can run
-> with no interpretation left to do — gated by a traceable reasoner and projected into every
-> downstream artifact.
-
-Compile a request with the `createBriefCompiler` factory, read the `Briefing` it returns, and
-project the brief it carries into the prompt a model reads, a completion condition, or a
-subagent dispatch. A brief with blocking gaps never emits: the readiness gate is a
-`@orkestrel/reason` `LogicalDefinition`, so every verdict carries a traceable account of which
-check missed. Part of the `@orkestrel` line.
+> Sparse, content-addressed work contracts with deterministic status folding, scratch micro-tickets, and fail-closed wire admission.
 
 ## Install
 
+Install `@orkestrel/brief` alongside its runtime dependencies `@orkestrel/contract` and `@orkestrel/emitter`.
+
 ```sh
-npm install @orkestrel/brief
+npm install @orkestrel/brief @orkestrel/contract @orkestrel/emitter
 ```
 
-## Requirements
+## Overview
 
-- Node.js >= 22.18.0, matching the `engines` field in `package.json`
-- ESM and CommonJS entry points, selected by the `exports` field in `package.json`
+`@orkestrel/brief` separates an immutable, 64-bit Fowler-Noll-Vo (FNV-1a) hashed specification (`Brief`) from its append-only execution log (`BriefEntry`) so language models receive identical prompt prefixes across multi-turn work and bounded scratch retries.
 
-## Usage
+The package provides:
+
+- **Canonical contracts and hashing:** Normalize, render (`renderBrief`), parse (`parseBriefMarkdown`, `parseBriefJSON`), and hash (`briefToHash`) sparse specifications deterministically.
+- **Deterministic status folding:** Fold `settle`, `ask`, `decide`, `note`, `spend`, `trip`, and `lock` entries into `BriefStatus` without side effects (`computeBriefStatus`, `BriefTracker`).
+- **Dispatch and micro-tickets:** Separate the cache-stable Contract zone from the volatile Desk zone (`briefToDispatch`) and pack byte-pair encoding (BPE) prefix-safe `Ticket` prompts (`buildTicket`).
+- **Fail-closed wire admission:** Parse witness lines and JSON answers (`parseWire`), require numeric grounding against concrete sources (`scanGrounding`), and enforce outcome gating (`admitWire`).
+
+## Example
+
+The following snippet defines a minimal brief, renders its dispatch zones, tracks progress entries, and admits a grounded small-model wire completion.
 
 ```ts
 import {
-	createBriefCompiler,
-	briefToGoal,
-	briefToMarkdown,
-	buildDirective,
-	buildOutcome,
-	buildProof,
+	admitWire,
+	briefToDispatch,
+	briefToHash,
+	buildTicket,
+	computeBriefStatus,
+	createBriefTracker,
+	parseClauseText,
+	parseWire,
 } from '@orkestrel/brief'
+import type { Brief } from '@orkestrel/brief'
+import { createContract, numberShape, objectShape } from '@orkestrel/contract'
 
-const compiler = createBriefCompiler()
-const briefing = compiler.compile({
-	directive: buildDirective('refactor', 'code', 'Refactor useForm to native browser form APIs.'),
-	outcomes: [buildOutcome(1, 'useForm uses native FormData with no behavior change')],
-	proofs: [buildProof('type-check and lint pass', 'npm run check')],
-})
-
-if (briefing.brief !== undefined) {
-	briefToMarkdown(briefing.brief) // the copy-ready agent prompt
-	briefToGoal(briefing.brief) // the completion condition
+const clause = parseClauseText('latency atMost 25')
+const brief: Brief = {
+	goal: 'Verify report latency stays bounded',
+	references: [{ target: 'src/report.ts', access: 'read', note: 'target implementation' }],
+	outcomes: [
+		{
+			id: 'OUT_LATENCY',
+			text: 'Report latency under 25 ms',
+			proof: {
+				verifier: 'metric',
+				text: 'Latency metric measured on local host',
+				clause: { metric: 'latency', operator: 'atMost', value: 25 },
+			},
+		},
+	],
+	output: 'Summary verdict with measured milliseconds',
 }
-compiler.destroy()
+
+const hash = briefToHash(brief)
+const dispatch = briefToDispatch(brief, [])
+const tracker = createBriefTracker(brief)
+const ticket = buildTicket({
+	schema: 'LatencyCheck',
+	outcome: 'OUT_LATENCY',
+	fields: ['latency'],
+	sources: ['Measured latency 12 ms'],
+})
+const wire = parseWire(
+	'Check: latency 12 12 same\nReadings: latency=[12]\n{"latency":12}\nVerdict: met',
+)
+const contract = createContract(objectShape({ latency: numberShape() }))
+const admission = admitWire(ticket, wire, contract)
+if (admission.verdict === 'accepted') tracker.add(admission.entry)
+const direct = computeBriefStatus(brief, tracker.snapshot().entries)
+tracker.destroy()
 ```
 
-## Guide
+## Documentation
 
-Full documentation: [`guides/brief.md`](guides/brief.md). The guides index lives at
-[`guides/README.md`](guides/README.md).
+Read the concept index and full specification under `guides/`:
 
-## Development
-
-```sh
-npm install
-npm test
-```
+- [Guides](guides/README.md) — workspace concept index and dependency mirrors.
+- [Brief](guides/brief.md) — complete public surface, tracker methods, contract invariants, and tests.

@@ -43,10 +43,10 @@ const required = createRequire(import.meta.url)('@orkestrel/brief')
 const copies = [imported, required, copied]
 assert.equal(new Set(copies.map((entry) => entry.BriefError)).size, copies.length)
 for (const source of copies) {
-	const error = new source.BriefError('INVALID', 'Reserved')
+	const error = new source.BriefError('Reserved', { code: 'INVALID' })
 	class Derived extends source.BriefError {
 		constructor() {
-			super('INVALID', 'Reserved')
+			super('Reserved', { code: 'INVALID' })
 			this.name = 'Derived'
 		}
 	}

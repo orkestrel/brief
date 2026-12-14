@@ -1,71 +1,47 @@
-import { createBriefContract, createBriefManager, createBriefCompiler, isBrief } from '@src/core'
-import { seededRandom } from '@orkestrel/contract'
+import { createBriefContract, createBriefTracker, createEntryContract } from '@src/core'
 import { describe, expect, it } from 'vitest'
-import { buildAdversarialValues, buildReadyBrief, buildReadyInput } from '../../setup.js'
+import { buildFullBrief, buildMinimalBrief, captureBriefError } from '../../setup.js'
 
-describe('createBriefCompiler', () => {
-	it('wires its own engines when none are supplied', () => {
-		const compiler = createBriefCompiler()
-		expect(compiler.interpret).toBeDefined()
-		expect(compiler.reason.supports('logical')).toBe(true)
-		expect(compiler.compile(buildReadyInput()).brief).toBeDefined()
-		compiler.destroy()
-	})
+describe('factory doors', () => {
+	it('creates live BriefTracker and closed Brief contract bundles', () => {
+		const tracker = createBriefTracker(buildMinimalBrief())
+		expect(tracker.status.state).toBe('ready')
+		tracker.destroy()
 
-	it('drives deriveDirective through the supplied vocabularies only', () => {
-		const compiler = createBriefCompiler({ actions: {}, domains: {} })
-		expect(compiler.compile({ proofs: [] }).failures[0]?.code).toBe('DRAFT_FAILED')
-		compiler.destroy()
-	})
-})
-
-describe('createBriefManager', () => {
-	it('creates an empty registry', () => {
-		const registry = createBriefManager()
-		expect(registry.count).toBe(0)
-		expect(registry.briefs()).toStrictEqual([])
-		registry.destroy()
-	})
-
-	it('seeds from the supplied briefs', () => {
-		const registry = createBriefManager({ briefs: [buildReadyBrief()] })
-		expect(registry.count).toBe(1)
-		registry.destroy()
-	})
-})
-
-describe('createBriefContract', () => {
-	it('compiles a guard that agrees with isBrief', () => {
 		const contract = createBriefContract()
-		expect(contract.is(buildReadyBrief())).toBe(true)
-		expect(contract.is({})).toBe(false)
-		for (const value of buildAdversarialValues()) {
-			expect(contract.is(value)).toBe(isBrief(value))
-		}
+		expect(contract.is(buildFullBrief())).toBe(true)
+		expect(contract.is({ goal: 'x', outcomes: [] })).toBe(false)
 	})
 
-	it('pins both sides, so a mechanism-wide inversion cannot satisfy the comparison', () => {
-		// `contract.is(x) === isBrief(x)` alone passes when BOTH mechanisms are wrong the same
-		// way. These assert the absolute answer each one owes.
-		const contract = createBriefContract()
-		const valid = buildReadyBrief()
-		expect(contract.is(valid)).toBe(true)
-		expect(isBrief(valid)).toBe(true)
-		expect(contract.is({ ...valid, surplus: 1 })).toBe(false)
-		expect(isBrief({ ...valid, surplus: 1 })).toBe(false)
-	})
+	it('compiles entry contracts excluding uncapped spend and lockless lock limits and validating options', () => {
+		const full = buildFullBrief()
+		const modelContract = createEntryContract(full)
+		expect(modelContract.is({ event: 'settle', outcome: 'o1', met: true, evidence: 'ok' })).toBe(
+			true,
+		)
+		expect(
+			modelContract.is({ event: 'settle', outcome: 'missing', met: true, evidence: 'ok' }),
+		).toBe(false)
+		expect(modelContract.is({ event: 'decide', gap: 'g1', answer: 'final' })).toBe(true)
+		expect(modelContract.is({ event: 'note', text: 'observation' })).toBe(true)
+		expect(modelContract.is({ event: 'spend', limit: 'turns', amount: 1 })).toBe(false)
 
-	it('exposes a schema, a parser, and a seeded generator', () => {
-		const contract = createBriefContract()
-		expect(contract.schema.type).toBe('object')
-		// The parser rebuilds an owned record rather than returning the input, so the
-		// comparison is structural: `toStrictEqual` would fail on the prototype alone.
-		expect(contract.parse(buildReadyBrief())).toEqual(buildReadyBrief())
-		expect(contract.parse(null)).toBeUndefined()
-		expect(contract.generate(seededRandom(3))).toStrictEqual(contract.generate(seededRandom(3)))
-	})
+		const allEvents = createEntryContract(full, { events: ['spend', 'lock', 'trip'] })
+		expect(allEvents.is({ event: 'spend', limit: 'turns', amount: 3 })).toBe(true)
+		expect(allEvents.is({ event: 'spend', limit: 'errCap', amount: 1 })).toBe(false)
+		expect(allEvents.is({ event: 'lock', limit: 'srcLock', satisfied: true })).toBe(true)
+		expect(allEvents.is({ event: 'lock', limit: 'turns', satisfied: true })).toBe(false)
+		expect(allEvents.is({ event: 'trip', limit: 'errCap', evidence: 'tripped' })).toBe(true)
 
-	it('returns a fresh bundle each call', () => {
-		expect(createBriefContract()).not.toBe(createBriefContract())
+		expect(
+			captureBriefError(() =>
+				createEntryContract(buildMinimalBrief(), { events: ['decide', 'trip'] }),
+			).code,
+		).toBe('INVALID')
+		expect(
+			captureBriefError(() =>
+				Reflect.apply(createEntryContract, undefined, [full, { events: 'note' }]),
+			).code,
+		).toBe('INVALID')
 	})
 })
