@@ -29,6 +29,7 @@ import {
 	cloneJSONRecord,
 	cloneJSONValue,
 	isSuccess,
+	parseJSON,
 	pickDefined,
 } from '@orkestrel/contract'
 import { freezeGraph, snapshotBrief, snapshotBriefEntry, snapshotBriefRecord } from './cloners.js'
@@ -685,31 +686,121 @@ export function buildTicket(options: TicketOptions): Ticket {
 	})
 }
 
-/** Verifies every numeric literal inside `value` appears in `sources` with matching multiplicity. */
+/**
+ * Collects every number `text` writes, without units or currency, reading each run of cased letters and digits whole or not at all.
+ *
+ * @example
+ * ```ts
+ * collectNumerals('701.6m, -$1,200 and A12') // ['701.6', '-1,200']
+ * ```
+ */
+export function collectNumerals(text: string): readonly string[] {
+	const folded = text
+		.replace(/\p{Cf}/gu, '')
+		.replace(/[\uFF0C-\uFF0E\uFF10-\uFF19]/gu, (wide) =>
+			String.fromCharCode(wide.charCodeAt(0) - 0xfee0),
+		)
+	const matches = folded.matchAll(
+		/(?<lead>(?:(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}][.%\u2030\u00B0\u2032\u2033\p{Quotation_Mark}\p{Sc}]?|[\p{Pd}\u2212]|[0-9]\p{Zs}\p{Sc})[-\u2212]\p{Sc}?)?(?:(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}.])\.(?=[0-9]))?)(?<run>(?:(?!(?<=-[0-9]{2})T[0-9]{2}:)[\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B]|(?<=[0-9])[.,](?=[0-9])|(?<=[0-9][eE])[+\-\u2212](?=[0-9]))+)/gu,
+	)
+	return [...matches].flatMap((match): readonly string[] => {
+		const lead = match.groups?.lead ?? ''
+		const run = match.groups?.run ?? ''
+		const end = match.index + lead.length + run.length
+		const sign = /^[-\u2212]/u.exec(lead)?.[0] ?? ''
+		const written = lead.endsWith('.') ? `.${run}` : run
+		const group =
+			/^(?<numeral>[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?)(?<power>[eE][+\-\u2212]?[0-9]+)?\p{L}*$/u.exec(
+				written,
+			)?.groups
+		if (group?.power !== undefined) return []
+		const row =
+			(folded[match.index - 1] === ',' && !/\p{Sc}/u.test(lead)) ||
+			/^[0-9],(?!\s|$|[-\u2212]?\p{Sc}[-\u2212]?\p{Zs}?\.?[0-9])/u.test(
+				folded.slice(end - 1, end + 8),
+			)
+		if (group?.numeral !== undefined && !row) return [sign + group.numeral]
+		const members = written
+			.split(',')
+			.map(
+				(member) =>
+					/^(?<numeral>(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+\-\u2212]?[0-9]+)?)\p{L}*$/u.exec(
+						member,
+					)?.groups?.numeral,
+			)
+		if (members.every((member) => member !== undefined))
+			return members.map((member, index) => (index === 0 ? sign + member : member))
+		return /(?![0-9])[\p{N}\u207A\u207B]/u.test(run) ? [run] : []
+	})
+}
+
+/**
+ * Normalizes one member of {@link collectNumerals}: a number becomes its exact decimal key, and an opaque key such as `2½` is returned unchanged.
+ *
+ * @example
+ * ```ts
+ * normalizeNumeral('1,200.50') // '12005e-1'
+ * ```
+ */
+export function normalizeNumeral(numeral: string): string {
+	const groups =
+		/^(?<sign>[-\u2212]?)(?<whole>[0-9,]*)(?:\.(?<fraction>[0-9]+))?(?:[eE](?<power>[+\-\u2212]?[0-9]+))?$/u.exec(
+			numeral,
+		)?.groups
+	const fraction = groups?.fraction ?? ''
+	const written = `${groups?.whole ?? ''}${fraction}`.replaceAll(',', '')
+	if (written === '') return numeral
+	const digits = written.replace(/^0+/u, '')
+	if (digits === '') return '0'
+	const end = [...digits].findLastIndex((digit) => digit !== '0') + 1
+	const power = BigInt((groups?.power ?? '0').replace('\u2212', '-'))
+	const exponent = power - BigInt(fraction.length) + BigInt(digits.length - end)
+	return `${groups?.sign ? '-' : ''}${digits.slice(0, end)}e${String(exponent)}`
+}
+
+/**
+ * Verifies every number in the strings and numbers of `value` appears in `sources` at least as often.
+ * Limits: a row of two numbers whose second has 3 digits (`5,120`) reads as one group;
+ * a run that is no number is unverified (`A13`, `1.2.4`, `USD5,200`);
+ * a member such as `A12` directly before a comma and a digit hides every number of that run (`A12,500,9.5`);
+ * a number in words is unverified; a number in digits outside ASCII and full-width is one exact text;
+ * a number that is not finite claims nothing;
+ * a number broken across a line break reads as its parts;
+ * no space and no apostrophe groups digits or joins a fraction (`1 000`, `1'250'000`, `2 ½`);
+ * an en dash or an em dash never signs a number;
+ * a minus after closing markup reads as a sign (`**5**-10` holds 5 and -10);
+ * a currency symbol after a digit and one space reads as trailing (`Q3 $-5,000` holds 5000);
+ * a minus before letters, or before a currency symbol and a space, is not read (`-US$5,000`, `-$ 1,200`);
+ * the sign of a form such as `-2½` is unverified;
+ * a magnitude letter is a unit (`5k` holds 5, `$2.5M` holds 2.5);
+ * a number in an object key is unverified.
+ */
 export function scanGrounding(sources: readonly string[], value: unknown): readonly BriefFault[] {
-	const encoded = typeof value === 'string' ? value : canonicalStringify(value)
+	const encoded = canonicalStringify(value)
 	if (encoded === undefined)
 		return freezeGraph([{ code: 'UNGROUNDED', field: 'record', message: 'Unencodable record' }])
-	const sourcePattern =
-		/(?<![A-Za-z0-9_-]|\d[.,])(?:-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![A-Za-z0-9_]|\.\d|,\d{3})/gu
-	const valuePattern =
-		/(?<![A-Za-z0-9_-]|\d\.)(?:-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![A-Za-z0-9_]|\.\d)/gu
-	const sourceCounts = new Map<string, number>()
-	for (const match of sources.join(' ').match(sourcePattern) ?? []) {
-		const raw = match.replaceAll(',', '')
-		const key = Number.isFinite(Number(raw)) ? String(Number(raw)) : match
-		sourceCounts.set(key, (sourceCounts.get(key) ?? 0) + 1)
-	}
-	const valueCounts = new Map<string, number>()
-	for (const match of encoded.match(valuePattern) ?? []) {
-		const key = Number.isFinite(Number(match)) ? String(Number(match)) : match
-		valueCounts.set(key, (valueCounts.get(key) ?? 0) + 1)
-	}
-	const faults: BriefFault[] = []
-	for (const [token, count] of valueCounts)
-		if ((sourceCounts.get(token) ?? 0) < count)
-			faults.push({ code: 'UNGROUNDED', field: 'record', message: token })
-	return freezeGraph(faults)
+	const leaves = [...encoded.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*":?|-?[0-9][^,\]}]*/gu)].flatMap(
+		([leaf]): readonly string[] => {
+			if (leaf.endsWith(':')) return []
+			const decoded = parseJSON(leaf)
+			return [typeof decoded === 'string' ? decoded : leaf]
+		},
+	)
+	const found = Map.groupBy(
+		sources.flatMap((source) => collectNumerals(source)),
+		(numeral) => normalizeNumeral(numeral),
+	)
+	const claimed = Map.groupBy(
+		leaves.flatMap((leaf) => collectNumerals(leaf)),
+		(numeral) => normalizeNumeral(numeral),
+	)
+	return freezeGraph(
+		[...claimed].flatMap(([key, numerals]): readonly BriefFault[] =>
+			(found.get(key)?.length ?? 0) < numerals.length
+				? [{ code: 'UNGROUNDED', field: 'record', message: numerals[0] ?? key }]
+				: [],
+		),
+	)
 }
 
 /** Validates one parsed small or scratch model wire completion deterministically in one shot. */

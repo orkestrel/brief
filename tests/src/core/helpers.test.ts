@@ -8,11 +8,13 @@ import {
 	briefToMeasure,
 	briefToPhase,
 	buildTicket,
+	collectNumerals,
 	computeBriefStatus,
 	estimateScratchTokens,
 	hasTargetOverlap,
 	matchesBriefClause,
 	normalizeBrief,
+	normalizeNumeral,
 	parseWire,
 	renderBrief,
 	renderBriefStatus,
@@ -32,9 +34,13 @@ import {
 	buildMinimalBrief,
 	buildSingleReadBriefProxy,
 	buildSingleReadEntryProxy,
+	buildTexts,
 	buildWireContract,
 	buildWireTicket,
 	captureBriefError,
+	GROUNDING_TEXTS,
+	GROUNDING_VALUES,
+	measureGrowth,
 } from '../../setup.js'
 
 describe('normalization, hashing, overlaps, and clause helpers', () => {
@@ -142,6 +148,141 @@ describe('contract scanning, deterministic status folding, and linear scaling', 
 				]),
 			).code,
 		).toBe('INVALID')
+	})
+})
+
+describe('scanGrounding', () => {
+	it.each(GROUNDING_TEXTS)(
+		'admits the held values and refuses the others in $text',
+		({ text, held, refused }) => {
+			expect({
+				keys: collectNumerals(text).map(normalizeNumeral),
+				faults: scanGrounding([text], held),
+				admitted: refused.filter((value) => scanGrounding([text], value).length === 0),
+			}).toStrictEqual({
+				keys: held.map((value) => normalizeNumeral(String(value))),
+				faults: [],
+				admitted: [],
+			})
+		},
+	)
+
+	it.each(GROUNDING_VALUES)(
+		'reports the expected faults for $name in the value',
+		({ sources, value, messages }) => {
+			expect(scanGrounding(sources, value)).toStrictEqual(
+				messages.map((message) => ({ code: 'UNGROUNDED', field: 'record', message })),
+			)
+		},
+	)
+
+	it('grounds every numeral of a text in that text', { timeout: 60_000 }, () => {
+		expect(
+			buildTexts([...'120ae_.,'], 6).filter((text) =>
+				collectNumerals(text).some((numeral) => scanGrounding([text], numeral).length > 0),
+			),
+		).toStrictEqual([])
+	})
+
+	it.each([
+		{ name: 'digits', head: '', unit: '7', tail: '' },
+		{ name: 'digits of an opaque run', head: '', unit: '7', tail: '_' },
+		{ name: 'zeros', head: '1', unit: '0', tail: '' },
+		{ name: 'zeros before a last digit', head: '1', unit: '0', tail: '1' },
+		{ name: 'exponent digits', head: '1e', unit: '7', tail: '' },
+		{ name: 'open exponents', head: '', unit: '1e', tail: '' },
+		{ name: 'digits and dots', head: '', unit: '1.', tail: '' },
+		{ name: 'the letter T', head: '', unit: 'T', tail: '' },
+		{ name: 'escaped quotes', head: '', unit: '"', tail: '' },
+		{ name: 'group members', head: '5', unit: ',120', tail: '' },
+		{ name: 'list members', head: '5', unit: ',12', tail: '' },
+		{ name: 'members of an opaque run', head: '5', unit: ',120', tail: '_' },
+		{ name: 'letters', head: '1', unit: 'a', tail: '' },
+		{ name: 'letters of an opaque run', head: '1', unit: 'a', tail: '_' },
+	])(
+		'refuses quadratic growth over a long run of $name',
+		{ timeout: 60_000 },
+		({ head, unit, tail }) => {
+			expect(
+				measureGrowth(
+					(text) => scanGrounding([text], text),
+					head + unit.repeat(50_000) + tail,
+					head + unit.repeat(200_000) + tail,
+				),
+			).toBeLessThan(10)
+		},
+	)
+})
+
+describe('collectNumerals', () => {
+	it('returns each written number without its unit, currency, or context', () => {
+		expect(collectNumerals('-$1,200.50 and 701.6m, .5 or 2e-5')).toStrictEqual([
+			'-1,200.50',
+			'701.6',
+			'.5',
+			'2e-5',
+		])
+		expect(collectNumerals('true,\u22125,120,clean')).toStrictEqual(['\u22125', '120'])
+		expect(collectNumerals('１２０')).toStrictEqual(['120'])
+		expect(collectNumerals('2½ of A12')).toStrictEqual(['2½'])
+		expect(collectNumerals('')).toStrictEqual([])
+		expect(collectNumerals('no number')).toStrictEqual([])
+	})
+
+	it('returns the reading of one run of 8 million characters', { timeout: 60_000 }, () => {
+		const list = `${'1.5,'.repeat(2_000_000)}2`
+		expect(collectNumerals('a'.repeat(8_000_000))).toStrictEqual([])
+		expect(collectNumerals(list).join(',') === list).toBe(true)
+	})
+
+	it('returns every digit of a run or none of them', { timeout: 60_000 }, () => {
+		const texts = buildTexts([...'120ae_.,'], 6)
+		const runs = [
+			...texts,
+			...texts.filter((text) => text.length < 5).map((text) => `1,200e${text}`),
+		].filter((text) => /^(?:[120ae_]|(?<=[120])[.,](?=[120]))+$/u.test(text))
+		expect(runs).toContain('1.2,0a')
+		expect(runs).toContain('1,200e1')
+		expect(
+			runs.filter((text) => {
+				const digits = collectNumerals(text)
+					.join('')
+					.replaceAll(/[^0-9]/gu, '')
+				return digits !== '' && digits !== text.replaceAll(/[^0-9]/gu, '')
+			}),
+		).toStrictEqual([])
+		expect(
+			texts.filter((text) => /^[0-9]+$/u.test(text) && collectNumerals(text).join(' ') !== text),
+		).toStrictEqual([])
+	})
+})
+
+describe('normalizeNumeral', () => {
+	it('returns one exact key for every spelling of a number', () => {
+		expect(['1,200.50', '1200.5', '01200.500', '12005e-1'].map(normalizeNumeral)).toStrictEqual([
+			'12005e-1',
+			'12005e-1',
+			'12005e-1',
+			'12005e-1',
+		])
+		expect(['-.5', '\u22120.5', '-5E\u22121'].map(normalizeNumeral)).toStrictEqual([
+			'-5e-1',
+			'-5e-1',
+			'-5e-1',
+		])
+		expect(['0', '-0', '0.00', '0e5'].map(normalizeNumeral)).toStrictEqual(['0', '0', '0', '0'])
+		expect(['1000', '1e+3', '1e3'].map(normalizeNumeral)).toStrictEqual(['1e3', '1e3', '1e3'])
+	})
+
+	it('keeps digits and exponents past the range of a double', () => {
+		expect(normalizeNumeral('12345678901234567891')).toBe('12345678901234567891e0')
+		expect(normalizeNumeral('1e-400')).toBe('1e-400')
+		expect(normalizeNumeral('1.5e99999999999999999999')).toBe('15e99999999999999999998')
+	})
+
+	it('returns an opaque key unchanged', () => {
+		const keys = ['2½', '1e5½', '10⁻⁵', '1,2½', '']
+		expect(keys.map(normalizeNumeral)).toStrictEqual(keys)
 	})
 })
 

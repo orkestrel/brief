@@ -291,6 +291,361 @@ export function buildWireTicket(
 	})
 }
 
+/** Describes one source text with every number it holds, in order, and the values it refuses. */
+export interface GroundingText {
+	readonly text: string
+	readonly held: ReadonlyArray<number | string>
+	readonly refused: readonly unknown[]
+}
+
+/** Describes one value read against its sources with the expected fault messages. */
+export interface GroundingValue {
+	readonly name: string
+	readonly sources: readonly string[]
+	readonly value: unknown
+	readonly messages: readonly string[]
+}
+
+/** Lists every written number form a grounding source can hold, frozen. */
+export const GROUNDING_TEXTS: readonly GroundingText[] = Object.freeze([
+	// Units
+	{ text: 'depth: 701.6m', held: [701.6], refused: [6, 701, -701.6] },
+	{ text: '42mm', held: [42], refused: [4] },
+	{ text: '3kg', held: [3], refused: [-3] },
+	{ text: '16GB', held: [16], refused: [1] },
+	{ text: '5%', held: [5], refused: [0.05] },
+	{ text: '10x', held: [10], refused: [1] },
+	{ text: '3rd', held: [3], refused: [0.3] },
+	{ text: '5000元', held: [5000], refused: [5] },
+	{ text: '5кг', held: [5], refused: [-5] },
+	{ text: '1,200m', held: [1200], refused: [1, 200] },
+	{ text: '1920×1080', held: [1920, 1080], refused: [19201080] },
+	{ text: '合计5000元', held: [5000], refused: [6000, 5] },
+	{ text: '2026年12月24日', held: [2026, 12, 24], refused: [202612] },
+	// Stated limit: a magnitude letter is a unit.
+	{ text: '5k', held: [5], refused: [5000] },
+	{ text: '$2.5M', held: [2.5], refused: [2500000, 5] },
+	// Opaque runs
+	{ text: '40m2', held: [], refused: [40, 2] },
+	{ text: '1\u03012', held: [], refused: [1, 2, 12] },
+	{ text: 'cafe\u03012', held: [], refused: [2] },
+	{ text: 'a\u02B05', held: [], refused: [5] },
+	{ text: '1h30m', held: [], refused: [1, 30] },
+	{ text: '1920x1080', held: [], refused: [1920, 1080] },
+	{ text: '2x4', held: [], refused: [2, 4] },
+	{ text: 'A12', held: [], refused: [12] },
+	{ text: 'x86', held: [], refused: [86] },
+	{ text: 'v2', held: [], refused: [2] },
+	{ text: 'H2O', held: [], refused: [2] },
+	{ text: 'sha256', held: [], refused: [256] },
+	{ text: 'mif_8497', held: [], refused: [8497] },
+	{ text: '100_000', held: [], refused: [100000, 100, 0] },
+	{ text: 'USD5000', held: [], refused: [5000] },
+	{ text: 'EUR89.50', held: [], refused: [89.5, 50] },
+	{ text: '0x1F', held: [], refused: [0, 1, 31] },
+	{ text: 'area 1,200m2', held: [], refused: [1, 200, 1200] },
+	{ text: '1,920x1,080', held: [], refused: [1, 80, 1920] },
+	{ text: '-1,000m2', held: [], refused: [-1, 1, 0] },
+	{ text: 'Total USD5,200', held: [], refused: [5, 200, 5200] },
+	{ text: 'EUR12,500', held: [], refused: [500, 12500] },
+	{ text: '1.234.567,89', held: [], refused: [89, 1.234, 567] },
+	{ text: '2e-5x9', held: [], refused: [2, -5, 9, 0.00002] },
+	{ text: '2e-5.1', held: [], refused: [2, 1, 5.1] },
+	{ text: '1,200e3', held: [], refused: [1, 1200, 200000, 1200000] },
+	{ text: 'true,1,200.5e-3m,clean', held: [], refused: [1, 0.2005, 1.2005] },
+	{ text: '1.2.3', held: [], refused: [1, 1.2, 3, 2.3] },
+	{ text: '192.168.0.1', held: [], refused: [192.168, 1] },
+	{ text: '23.12.2026', held: [], refused: [23.12, 2026] },
+	// Stated limit: a member such as `A12` directly before a comma and a digit hides its whole run.
+	{ text: 'A12,500,9.5', held: [], refused: [12, 500, 9.5] },
+	{ text: '12.5,A12', held: [12.5], refused: [12] },
+	// Opaque keys
+	{ text: '2½', held: ['2½'], refused: [2, 2.5] },
+	{ text: '½2', held: ['½2'], refused: [2, '½'] },
+	{ text: '²5', held: ['²5'], refused: [5, 2] },
+	{ text: '\u0663\u0664', held: ['\u0663\u0664'], refused: [34] },
+	{ text: '40m²', held: ['40m²'], refused: [40, 2] },
+	{ text: '2½kg', held: ['2½kg'], refused: ['2½', 2] },
+	{ text: '10⁵', held: ['10⁵'], refused: [10, 5] },
+	{ text: '10⁻⁵', held: ['10⁻⁵'], refused: [10, '10⁵'] },
+	{ text: '10⁺⁵', held: ['10⁺⁵'], refused: [10, '10⁵'] },
+	{ text: '500¹', held: ['500¹'], refused: [500] },
+	{ text: '1e5½', held: ['1e5½'], refused: [1, 5, 100000] },
+	// Stated limit: the sign of an opaque key is unverified.
+	{ text: '-2½', held: ['2½'], refused: [2, -2] },
+	// Exponents
+	{ text: '1e3', held: [1000], refused: [1, 3] },
+	{ text: '2.5E-3', held: [0.0025], refused: [2.5, -3] },
+	{ text: '2e\u22125', held: [0.00002], refused: [2, 5] },
+	{ text: '1e+21', held: [1e21], refused: [1, 21] },
+	{ text: '1e', held: [1], refused: [0] },
+	{ text: '1e-a', held: [1], refused: [-1] },
+	{ text: '1e--5', held: [1, 5], refused: [-5, 0.00001] },
+	{ text: 'ae-5', held: [5], refused: [-5] },
+	{ text: 'size-5', held: [5], refused: [-5] },
+	{ text: '1e-400', held: ['1e-400'], refused: [0, 1] },
+	{ text: '1e400', held: ['1e400'], refused: [1, 5] },
+	// Groups and lists
+	{ text: '1,000', held: [1000], refused: [1, 0] },
+	{ text: '12,345,678', held: [12345678], refused: [345] },
+	{ text: '1,200.50', held: [1200.5], refused: [200.5, 1] },
+	{ text: '1,000, then', held: [1000], refused: [1] },
+	{ text: '$1,000,$2,000', held: [1000, 2000], refused: [1, 2] },
+	{ text: '$1,000,-$2,000', held: [1000, -2000], refused: [1, -2, 2000] },
+	{ text: '$1,000,$-2,000', held: [1000, -2000], refused: [1, -2, 2000] },
+	{ text: '1,000,-2,000', held: [1, 0, -2, 0], refused: [1000, -2000] },
+	{ text: '5,120,-3,clean', held: [5, 120, -3], refused: [5120, 3] },
+	{ text: '5,120,.5,clean', held: [5, 120, 0.5], refused: [5120] },
+	{ text: '5,120,,x', held: [5, 120], refused: [5120] },
+	{ text: '5,120,"x"', held: [5, 120], refused: [5120] },
+	{ text: '5,120,$,x', held: [5, 120], refused: [5120] },
+	{ text: '5,120,', held: [5120], refused: [5, 120] },
+	{ text: 'in 2025,5,000 units', held: [2025, 5, 0], refused: [5000] },
+	{ text: 'true,701.6,3.41,clean', held: [701.6, 3.41], refused: [6, 41] },
+	{ text: '1,2,3', held: [1, 2, 3], refused: [123] },
+	{ text: '701.6,341,500', held: [701.6, 341, 500], refused: [341500] },
+	{ text: '1,000,2', held: [1, 0, 2], refused: [1000] },
+	{ text: '1,00,000', held: [1, 0, 0], refused: [100000] },
+	{ text: '1234,567', held: [1234, 567], refused: [1234567] },
+	{ text: '1,2345', held: [1, 2345], refused: [12345] },
+	{ text: '0,500', held: [0, 500], refused: [0.5] },
+	{ text: '1,5', held: [1, 5], refused: [1.5] },
+	{ text: '1.234,56', held: [1.234, 56], refused: [1234.56] },
+	{ text: 'ready,depth,score,stage\ntrue,5,120,clean', held: [5, 120], refused: [5120] },
+	{ text: '5,120,clean', held: [5, 120], refused: [5120] },
+	{ text: 'true,5,120', held: [5, 120], refused: [5120] },
+	{ text: 'id,12,500,250', held: [12, 500, 250], refused: [12500250] },
+	{ text: 'true,-5,120', held: [-5, 120], refused: [-5120, 5] },
+	{ text: '5,-100,200', held: [5, -100, 200], refused: [-100200, 100] },
+	{ text: '5,\u2212100,200', held: [5, -100, 200], refused: [-100200, 100] },
+	// Stated limit: a row of two numbers whose second has 3 digits reads as one group.
+	{ text: '5,120', held: [5120], refused: [5, 120] },
+	// Signs
+	{ text: 'depth: -5', held: [-5], refused: [5] },
+	{ text: 'depth: \u22125', held: [-5], refused: [5] },
+	{ text: '-$5,000', held: [-5000], refused: [5000] },
+	{ text: '$-5', held: [-5], refused: [5] },
+	{ text: '(-5)', held: [-5], refused: [5] },
+	{ text: '"-5"', held: [-5], refused: [5] },
+	{ text: 'x=-5;-6|-7', held: [-5, -6, -7], refused: [5, 6, 7] },
+	{ text: '1,-5', held: [1, -5], refused: [5] },
+	{ text: '+5', held: [5], refused: [-5] },
+	{ text: '±5', held: [5], refused: [-5] },
+	{ text: 'depth:-5', held: [-5], refused: [5] },
+	{ text: 'depth: **-5**', held: [-5], refused: [5] },
+	{ text: '<td>-5</td>', held: [-5], refused: [5] },
+	{ text: '`-5`', held: [-5], refused: [5] },
+	{ text: '~-5', held: [-5], refused: [5] },
+	{ text: '2*-1', held: [2, -1], refused: [1] },
+	{ text: '%-1 ‰-2 °-3 ′-4 ″-5 ..-6', held: [-1, -2, -3, -4, -5, -6], refused: [1, 2, 3, 4, 5, 6] },
+	{ text: '5  $-6', held: [5, -6], refused: [6] },
+	{ text: 'total $-5', held: [-5], refused: [5] },
+	{ text: '--3', held: [3], refused: [-3] },
+	{ text: '\u2212-3', held: [3], refused: [-3] },
+	{ text: '\u2013-3', held: [3], refused: [-3] },
+	{ text: '(a)-5', held: [5], refused: [-5] },
+	{ text: '(5)%-10%', held: [5, 10], refused: [-10] },
+	{ text: '1.-5. Mai', held: [1, 5], refused: [-5] },
+	{ text: 'total--5000', held: [5000], refused: [-5000] },
+	{ text: '- 5', held: [5], refused: [-5] },
+	{ text: '(500)', held: [500], refused: [-500] },
+	{ text: 'INV-1042', held: [1042], refused: [-1042] },
+	{ text: 'model-5', held: [5], refused: [-5] },
+	{ text: '5-10', held: [5, 10], refused: [-10] },
+	{ text: '5 -10', held: [5, -10], refused: [10] },
+	{ text: '5%-10%', held: [5, 10], refused: [-10] },
+	{ text: '5‰-10‰', held: [5, 10], refused: [-10] },
+	{ text: '5°-10°', held: [5, 10], refused: [-10] },
+	{ text: '5′-10′', held: [5, 10], refused: [-10] },
+	{ text: '5″-10″', held: [5, 10], refused: [-10] },
+	{ text: '5"-10"', held: [5, 10], refused: [-10] },
+	{ text: '5\'-6"', held: [5, 6], refused: [-6] },
+	{ text: '5€-10€', held: [5, 10], refused: [-10] },
+	{ text: '5k€-10k€', held: [5, 10], refused: [-10] },
+	{ text: '5 €-10 €', held: [5, 10], refused: [-10] },
+	{ text: '5км-10км', held: [5, 10], refused: [-10] },
+	// Stated limit: after closing markup a minus reads as a sign.
+	{ text: '**5**-10', held: [5, -10], refused: [10] },
+	{ text: '<b>5</b>-10', held: [5, -10], refused: [10] },
+	// Stated limit: a currency symbol after a digit and one space reads as trailing.
+	{ text: 'Q3 $-5,000', held: [5000], refused: [-5000] },
+	// Stated limit: a minus before letters, or before a currency symbol and a space, is not read.
+	{ text: '-US$5,000', held: [5000], refused: [-5000] },
+	{ text: '-$ 1,200', held: [1200], refused: [-1200] },
+	// Stated limit: an en dash or an em dash leaves the number unsigned.
+	{ text: 'depth: \u20135', held: [5], refused: [-5] },
+	{ text: 'depth: \u20145', held: [5], refused: [-5] },
+	{ text: '5 \u201310', held: [5, 10], refused: [-10] },
+	{ text: '5€\u201310€', held: [5, 10], refused: [-10] },
+	{ text: '3\u20135', held: [3, 5], refused: [-5] },
+	{ text: 'the total\u20145000\u2014was paid', held: [5000], refused: [-5000] },
+	// Dates and times
+	{ text: '23-Dec-2026', held: [23, 2026], refused: [-2026] },
+	{ text: '2026-12-23', held: [2026, 12, 23], refused: [-12] },
+	{
+		text: 'created 2026-12-23T11:40:00Z',
+		held: [2026, 12, 23, 11, 40, 0],
+		refused: [-23, -12],
+	},
+	{ text: '2026-12-23T11', held: [2026, 12], refused: [23, 11] },
+	{ text: '2026-12-23t11:40:00', held: [2026, 12, 40, 0], refused: [23, 11] },
+	{ text: '2026-12-23T114000Z', held: [2026, 12], refused: [23, 114000] },
+	{ text: '40T12', held: [], refused: [40, 12] },
+	{ text: '23T11:40', held: [40], refused: [23, 11] },
+	{ text: '12-123T11:40', held: [12, 40], refused: [123, 11] },
+	{ text: '11:40', held: [11, 40], refused: [11.4] },
+	// Dots
+	{ text: 'score: .5', held: [0.5], refused: [5] },
+	{ text: '$.50', held: [0.5], refused: [50, 5] },
+	{ text: '-.5', held: [-0.5], refused: [0.5, 5] },
+	{ text: '-$.50', held: [-0.5], refused: [0.5, 50] },
+	{ text: '.5,120', held: [0.5, 120], refused: [5, 0.512] },
+	{ text: '.5.6', held: [], refused: [5.6, 0.5, 5] },
+	{ text: '1..5', held: [1, 5], refused: [0.5] },
+	{ text: '(.5)', held: [0.5], refused: [5] },
+	{ text: 'score:.5', held: [0.5], refused: [5] },
+	{ text: 'x=.5', held: [0.5], refused: [5] },
+	{ text: 'true,.5,clean', held: [0.5], refused: [5] },
+	{ text: 'x;.5', held: [0.5], refused: [5] },
+	{ text: 'x|.5', held: [0.5], refused: [5] },
+	{ text: '".5"', held: [0.5], refused: [5] },
+	{ text: 'p<.05', held: [0.05], refused: [5] },
+	{ text: '+.5', held: [0.5], refused: [5] },
+	{ text: '~.5', held: [0.5], refused: [5] },
+	{ text: '0-.5', held: [0, 0.5], refused: [5, -0.5] },
+	{ text: 'a.5', held: [5], refused: [0.5] },
+	{ text: 'f(x).5', held: [5], refused: [0.5] },
+	{ text: 'No.5', held: [5], refused: [0.5] },
+	{ text: 'Rs.500', held: [500], refused: [0.5] },
+	{ text: 'It is 5.', held: [5], refused: [0.5] },
+	{ text: '1/2', held: [1, 2], refused: [0.5] },
+	// Exact digits
+	{ text: '007', held: [7], refused: [0] },
+	{ text: '$5,000 in all', held: [5000], refused: [5] },
+	{ text: '$89.50, paid', held: [89.5], refused: [[89.5, 89.5], 50] },
+	{
+		text: 'order: 12345678901234567890',
+		held: ['12345678901234567890'],
+		refused: ['12345678901234567891', 1.2345678901234567e19],
+	},
+	{ text: '9007199254740993', held: ['9007199254740993'], refused: [9007199254740992] },
+	// Full-width forms
+	{ text: '数量 １２０', held: [120], refused: [12] },
+	{ text: '１2', held: [12], refused: [2] },
+	{ text: '１，０００', held: [1000], refused: [1] },
+	{ text: '３．５', held: [3.5], refused: [5] },
+	{ text: 'depth: \uFF0D\uFF15', held: [-5], refused: [5] },
+	// Format characters
+	{ text: '12\u200B34', held: [1234], refused: [12, 34] },
+	{ text: '5\u00AD000', held: [5000], refused: [5, 0] },
+	// Stated limit: no space and no apostrophe groups digits or joins a fraction.
+	{ text: "1'250'000", held: [1, 250, 0], refused: [1250000] },
+	{ text: '2 ½', held: [2, '½'], refused: ['2½', 2.5] },
+	{ text: '1 000', held: [1, 0], refused: [1000] },
+	{ text: '1\u00A0000', held: [1, 0], refused: [1000] },
+	{ text: '12\u2009345', held: [12, 345], refused: [12345] },
+	{ text: '12\u202F345', held: [12, 345], refused: [12345] },
+	// Stated limit: a number broken across a line break reads as its parts.
+	{ text: '1,000,\n000 units', held: [1000, 0], refused: [1000000] },
+	{ text: '701.\n6', held: [701, 6], refused: [701.6] },
+])
+
+/** Lists the value forms the grounding check reads and the faults each one reports, frozen. */
+export const GROUNDING_VALUES: readonly GroundingValue[] = Object.freeze([
+	{ name: 'a unit', sources: ['40mm'], value: { size: '42mm' }, messages: ['42'] },
+	{ name: 'a line break', sources: ['none'], value: { note: 'a\n5' }, messages: ['5'] },
+	{ name: 'a quoted colon', sources: ['none'], value: { note: 'say "x": 5' }, messages: ['5'] },
+	{ name: 'a vulgar fraction', sources: ['none'], value: { quantity: '2½' }, messages: ['2½'] },
+	{ name: 'a fraction the source holds', sources: ['2½'], value: { quantity: '2½' }, messages: [] },
+	{ name: 'a fraction cut short', sources: ['2'], value: { quantity: '2½' }, messages: ['2½'] },
+	{ name: 'a fraction first', sources: ['none'], value: { quantity: '½2' }, messages: ['½2'] },
+	{ name: 'a negative power', sources: ['none'], value: { mass: '10⁻⁵' }, messages: ['10⁻⁵'] },
+	{ name: 'a positive power', sources: ['none'], value: { mass: '10⁺⁵' }, messages: ['10⁺⁵'] },
+	{
+		name: 'digits outside ASCII',
+		sources: ['34'],
+		value: { quantity: '\u0663\u0664' },
+		messages: ['\u0663\u0664'],
+	},
+	{
+		name: 'a number between letters without case',
+		sources: ['合计5000元'],
+		value: { note: '合计6000元' },
+		messages: ['6000'],
+	},
+	{ name: 'a hyphen after a word', sources: ['none'], value: { code: 'size-6' }, messages: ['6'] },
+	{
+		name: 'full-width digits',
+		sources: ['none'],
+		value: { quantity: '１２０' },
+		messages: ['120'],
+	},
+	{ name: 'array members', sources: ['value 1200'], value: [1, 200], messages: ['1', '200'] },
+	{ name: 'a bare string', sources: ['none'], value: 'total \u22125', messages: ['\u22125'] },
+	{
+		name: 'two spellings of one number',
+		sources: ['none'],
+		value: { first: '1,200.50', second: 1200.5 },
+		messages: ['1,200.50'],
+	},
+	{
+		name: 'keys written against the canonical order',
+		sources: ['none'],
+		value: { second: '1,200', first: 1200 },
+		messages: ['1200'],
+	},
+	{
+		name: 'a repeated number',
+		sources: ['value 12'],
+		value: { first: 12, second: '12.0', third: 13 },
+		messages: ['12', '13'],
+	},
+	{ name: 'a negative zero', sources: ['reads 0'], value: { depth: '-0' }, messages: [] },
+	{ name: 'one number per source', sources: ['12', '12'], value: [12, 12], messages: [] },
+	{
+		name: 'a date before a time',
+		sources: ['created 2026-12-23T11:40:00Z'],
+		value: { date: '2026-12-23' },
+		messages: [],
+	},
+	// Stated limit: a run that is no number is unverified.
+	{ name: 'an identifier', sources: ['code A12'], value: { code: 'A13' }, messages: [] },
+	{ name: 'a version', sources: ['1.2.3'], value: { version: '1.2.4' }, messages: [] },
+	{ name: 'a currency code', sources: ['none'], value: { total: 'USD5,200' }, messages: [] },
+	// Stated limit: a number written in words is unverified.
+	{ name: 'a number in words', sources: ['none'], value: { count: 'five' }, messages: [] },
+	// Stated limit: a number that is not finite claims nothing.
+	{ name: 'an infinite number', sources: ['none'], value: { depth: Infinity }, messages: [] },
+	// Stated limit: numbers in object keys are unverified.
+	{ name: 'a field name', sources: ['reads 40'], value: { 'line 7': 40 }, messages: [] },
+])
+
+/** Builds every string of up to `length` characters from single-character `alphabet` members. */
+export function buildTexts(alphabet: readonly string[], length: number): readonly string[] {
+	if (length === 0) return ['']
+	const shorter = buildTexts(alphabet, length - 1)
+	const longest = shorter.filter((text) => text.length === length - 1)
+	return [...shorter, ...longest.flatMap((text) => alphabet.map((member) => text + member))]
+}
+
+/** Measures how many times longer the fastest of 5 runs of `task` takes on `large` than on `small`. */
+export function measureGrowth(
+	task: (text: string) => unknown,
+	small: string,
+	large: string,
+): number {
+	const [base = 0, grown = 0] = [small, large].map((text) =>
+		Math.min(
+			...Array.from({ length: 5 }, () => {
+				const start = performance.now()
+				task(text)
+				return performance.now() - start
+			}),
+		),
+	)
+	return grown / base
+}
+
 /** Maps prose terms in `standing.md` to condition columns. */
 export const BRIEF_STANDING_SPOKEN: ReadonlyArray<
 	readonly [pattern: RegExp, fields: readonly string[]]

@@ -55,6 +55,7 @@ const EXPECTED_RUNTIME_EXPORTS = Object.freeze(
 		'briefToPhase',
 		'buildTicket',
 		'clauseShape',
+		'collectNumerals',
 		'computeBriefStatus',
 		'createBriefContract',
 		'createBriefTracker',
@@ -83,6 +84,7 @@ const EXPECTED_RUNTIME_EXPORTS = Object.freeze(
 		'lineShape',
 		'matchesBriefClause',
 		'normalizeBrief',
+		'normalizeNumeral',
 		'parseBriefJSON',
 		'parseBriefMarkdown',
 		'parseBriefRecord',
@@ -109,7 +111,7 @@ const EXPECTED_RUNTIME_EXPORTS = Object.freeze(
 describe('@orkestrel/brief barrel exports and end-to-end contract workflow', () => {
 	it('exposes the public runtime API surface', () => {
 		expect(Object.keys(barrel).sort()).toEqual(EXPECTED_RUNTIME_EXPORTS)
-		expect(Object.keys(barrel)).toHaveLength(84)
+		expect(Object.keys(barrel)).toHaveLength(86)
 		expect('createBriefCompiler' in barrel).toBe(false)
 		expect('createBriefManager' in barrel).toBe(false)
 	})

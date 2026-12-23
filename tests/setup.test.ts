@@ -10,10 +10,12 @@ import {
 	buildSingleReadBriefProxy,
 	buildSingleReadEntryProxy,
 	buildStandingReasonDefinition,
+	buildTexts,
 	buildWireContract,
 	buildWireTicket,
 	captureBriefError,
 	findFalseStandingConclusions,
+	measureGrowth,
 	proveStandingReasonParity,
 } from './setup.js'
 
@@ -58,6 +60,13 @@ describe('brief test setup fixtures', () => {
 		const proxyEntry = buildSingleReadEntryProxy(entryRecorder)
 		expect(proxyEntry).toBeDefined()
 		expect(briefToHash(buildMinimalBrief())).toHaveLength(16)
+	})
+
+	it('builds every text up to a length and refuses quadratic growth', () => {
+		expect(buildTexts(['a', '1'], 2)).toStrictEqual(['', 'a', '1', 'aa', 'a1', '1a', '11'])
+		const small = `${'0'.repeat(5_000)}1`
+		const large = `${'0'.repeat(20_000)}1`
+		expect(measureGrowth((text) => text.replace(/0+$/u, ''), small, large)).toBeGreaterThan(10)
 	})
 
 	it('asserts only positive conclusions on the standing reasoner definition and proves reachable parity', () => {
