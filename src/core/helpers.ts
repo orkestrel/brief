@@ -761,7 +761,9 @@ export function collectNumerals(text: string): ReadonlyArray<ReadonlyArray<reado
 			sign === '' &&
 			/(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B])\($/u.test(left) &&
 			/^[%\p{Sc}]?\)/u.test(folded.slice(end, end + 2)) &&
-			(/[.,]/u.test(run) || /\p{Sc}/u.test(currency))
+			(/[.,]/u.test(run) ||
+				/\p{Sc}/u.test(currency) ||
+				CURRENCY_CODES.includes(currency.slice(0, -1)))
 		const signs = [
 			...(sign === '' || sign === '\u2013' || joined ? [''] : [sign]),
 			...(bracketed || (sign === '\u2013' && !joined) ? ['-'] : []),
@@ -857,7 +859,7 @@ export function normalizeNumeral(numeral: string): string {
  * after a digit, a space, and a currency symbol, or before a currency code or a spaced currency symbol
  * (`US$-5`, `**5**-10`, `-US$5,000`);
  * an en dash that touches no number, cased letter, or closing bracket before it;
- * parentheses around an amount (`(5,000)` holds 5000 and -5000).
+ * parentheses around an amount (`(5,000)` holds 5000 and -5000; `(USD 500)`, a code and a space, holds 500 and -500).
  * A string in `value` claims one reading: the group, with its written minus.
  * Limits: a run that is no number is unverified (`A13`, `1.2.4`), except after a member of `CURRENCY_CODES` (`USD500` holds 500);
  * a word that is a member of `CURRENCY_CODES` reads as the code (`TOP10` holds 10);
@@ -868,7 +870,7 @@ export function normalizeNumeral(numeral: string): string {
  * a chain of 3-digit blocks reads whole or as its parts, never as a shorter group (`1 250 000` holds no 1250);
  * a block that starts with 0 belongs to the number before it (`5,000` holds no 0);
  * groups of 2 digits are not read (`1,00,000`);
- * parentheses do not sign a number without a comma, a dot, a currency symbol, or a currency code that touches it (`(500)`);
+ * parentheses do not sign a number without a comma, a dot, a currency symbol, a currency code that touches it, or a currency code and a space before it (`(500)`);
  * an em dash and a minus after the number never sign (`5,000-`);
  * a hyphen after a cased letter or a closing bracket never signs (`CHF-5.00`, `(a)-5`);
  * a minus after a closing tag reads as a sign alone (`<b>5</b>-10`);
