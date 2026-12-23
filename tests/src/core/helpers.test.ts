@@ -202,6 +202,7 @@ describe('scanGrounding', () => {
 		{ name: 'letters without case', head: '1', unit: '元', tail: '-5' },
 		{ name: 'marks after a letter without case', head: 'か', unit: '\u3099', tail: '-5' },
 		{ name: 'marks after a cased letter', head: '1e', unit: '\u0300', tail: '-5' },
+		{ name: 'separate runs', head: '', unit: '1 ', tail: '' },
 	])(
 		'refuses quadratic growth over a long run of $name',
 		{ timeout: 60_000 },
@@ -221,6 +222,7 @@ describe('scanGrounding', () => {
 		{ name: '16 million letters after a digit', head: '1', unit: 'a', count: 16_000_000 },
 		{ name: '16 million Cyrillic letters after a digit', head: '1', unit: 'к', count: 16_000_000 },
 		{ name: '16 million digits', head: '', unit: '7', count: 16_000_000 },
+		{ name: '16 million exponent digits', head: '1e', unit: '7', count: 16_000_000 },
 		{ name: '16 million characters of a list', head: '2', unit: ',1.5', count: 4_000_000 },
 		{ name: '16 million characters of a group', head: '1', unit: ',120', count: 4_000_000 },
 		{ name: '8 million quotation marks', head: '', unit: '"', count: 8_000_000 },
@@ -297,6 +299,8 @@ describe('normalizeNumeral', () => {
 		expect(normalizeNumeral('1e-400')).toBe('1e-400')
 		expect(normalizeNumeral('1.5e99999999999999999999')).toBe('1.5e99999999999999999999')
 		expect(normalizeNumeral('1.5e-0001000000000000000')).toBe('1.5e-0001000000000000000')
+		const signed = ['1.5e+1000000000000000', '1.5e\u22121000000000000000']
+		expect(signed.map(normalizeNumeral)).toStrictEqual(signed)
 	})
 
 	it('normalizes an exponent of 15 digits and drops leading zeros of an exponent', () => {
@@ -420,6 +424,17 @@ describe('KV-cache prefix invariance, projections, tickets, grounding, and wire 
 				contract,
 			).verdict,
 		).toBe('accepted')
+	})
+
+	it('refuses a wire record with 800,000 ungrounded numbers', { timeout: 60_000 }, () => {
+		const revenue = Array.from({ length: 800_000 }, (_, index) => String(index + 1)).join(' ')
+		const admission = admitWire(
+			buildWireTicket({ sources: ['none'] }),
+			parseWire(`${JSON.stringify({ revenue, status: 'met' })}\nVerdict: met`),
+			buildWireContract(),
+		)
+		expect(admission.verdict).toBe('refused')
+		expect(admission.faults).toHaveLength(800_001)
 	})
 
 	it('enforces single-read ownership and accessor refusal across reviseBrief inputs', () => {

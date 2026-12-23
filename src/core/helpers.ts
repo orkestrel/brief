@@ -696,7 +696,8 @@ export function buildTicket(options: TicketOptions): Ticket {
  */
 export function collectNumerals(text: string): readonly string[] {
 	const folded = text
-		.replace(/\p{Cf}/gu, '')
+		.replace(/[\p{Cf}\p{Variation_Selector}]/gu, '')
+		.replace(/[\u2010\u2011\uFE63]/gu, '-')
 		.replace(
 			/(?<=[\uFF10-\uFF19])\uFF0C(?=[\uFF10-\uFF19])|[\uFF0D\uFF0E\uFF10-\uFF19]/gu,
 			(wide) => String.fromCharCode(wide.charCodeAt(0) - 0xfee0),
@@ -710,7 +711,7 @@ export function collectNumerals(text: string): readonly string[] {
 			return `${/\p{Lm}/u.test(tail) ? (parts[index - 1] ?? '') : ''}${part.slice(tail.length)}`
 		})
 		.join('')
-	// The engine throws on a longer loop, so a long run is cut in pieces that join again.
+	// The engine throws on a loop of millions of characters, so a long run is cut in pieces that join again.
 	const pieces = [
 		...folded.matchAll(
 			/(?:(?!(?<=-[0-9]{2})T[0-9]{2}:)[\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B]|(?<=[0-9])[.,](?=[0-9])|(?<=[0-9][eE])[+\-\u2212](?=[0-9])){1,65536}/gu,
@@ -723,7 +724,7 @@ export function collectNumerals(text: string): readonly string[] {
 		const end = ends[order]?.end ?? folded.length
 		const run = folded.slice(start, end)
 		const lead =
-			/(?:(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}][.%\u2030\u00B0\u2032\u2033\p{Quotation_Mark}\p{Sc}]?|[\p{Pd}\u2212]|[0-9](?:\p{Lo}|\p{Zs}[%\u2030\p{Sc}]))[-\u2212]\p{Sc}?)?(?:(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}.])\.(?=[0-9]))?(?=.$)/u.exec(
+			/(?:(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}][.%\uFF05\u2030\u2032\u2033\p{Quotation_Mark}\p{Sc}\p{So}\p{Lo}]?|[\p{Pd}\u2212]|[0-9]\p{Zs}[%\uFF05\u2030\p{Sc}\p{So}\p{Lo}])[-\u2212]\p{Sc}?)?(?:(?<![\p{L}\p{M}\p{N}_\u207A\u207B\p{Pe}.])\.(?=[0-9]))?(?=.$)/u.exec(
 				folded.slice(Math.max(0, start - 12), start + 1),
 			)?.[0] ?? ''
 		const sign = /^[-\u2212]/u.exec(lead)?.[0] ?? ''
@@ -753,7 +754,7 @@ export function collectNumerals(text: string): readonly string[] {
 }
 
 /**
- * Normalizes one member of {@link collectNumerals}: a number becomes its exact decimal key, and an opaque key such as `2½` or a number whose exponent holds more than 15 digits is returned unchanged.
+ * Normalizes one member of {@link collectNumerals}: a number becomes its exact decimal key, and an opaque key such as `2½` or a number whose exponent holds more than 15 digits after its leading zeros is returned unchanged.
  *
  * @example
  * ```ts
@@ -761,7 +762,7 @@ export function collectNumerals(text: string): readonly string[] {
  * ```
  */
 export function normalizeNumeral(numeral: string): string {
-	if (/[eE][+\-\u2212]?0*[1-9][0-9]{15,}$/u.test(numeral)) return numeral
+	if (/[eE][+\-\u2212]?0*[1-9][0-9]{14}[0-9]+$/u.test(numeral)) return numeral
 	const groups =
 		/^(?<sign>[-\u2212]?)(?<whole>[0-9,]*)(?:\.(?<fraction>[0-9]+))?(?:[eE](?<power>[+\-\u2212]?[0-9]+))?$/u.exec(
 			numeral,
@@ -796,10 +797,10 @@ export function normalizeNumeral(numeral: string): string {
  * a number in an object key is unverified.
  */
 export function scanGrounding(sources: readonly string[], value: unknown): readonly BriefFault[] {
-	const encoded = canonicalStringify(value)
-	if (encoded === undefined)
+	const encoded = attempt(() => canonicalStringify(value))
+	if (!isSuccess(encoded) || encoded.value === undefined)
 		return freezeGraph([{ code: 'UNGROUNDED', field: 'record', message: 'Unencodable record' }])
-	const leaves = encoded
+	const leaves = encoded.value
 		.replaceAll('\\\\', '\\u005c')
 		.replaceAll('\\"', '\\u0022')
 		.split('"')
@@ -889,8 +890,9 @@ export function admitWire<T extends Readonly<Record<string, unknown>>>(
 	const admitted = admitValue(contract, wire.record)
 	if (!isSuccess(admitted))
 		faults.push({ code: 'CONTRACT_REFUSED', field: 'record', message: 'Contract refused record' })
-	faults.push(...scanGrounding(ticket.sources, wire.record))
-	if (faults.length || !isSuccess(admitted)) return freezeGraph({ verdict: 'refused', faults })
+	const refusals = [...faults, ...scanGrounding(ticket.sources, wire.record)]
+	if (refusals.length || !isSuccess(admitted))
+		return freezeGraph({ verdict: 'refused', faults: refusals })
 	return freezeGraph({
 		verdict: 'accepted',
 		entry: {
