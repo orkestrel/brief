@@ -199,6 +199,9 @@ describe('scanGrounding', () => {
 		{ name: 'members of an opaque run', head: '5', unit: ',120', tail: '_' },
 		{ name: 'letters', head: '1', unit: 'a', tail: '' },
 		{ name: 'letters of an opaque run', head: '1', unit: 'a', tail: '_' },
+		{ name: 'letters without case', head: '1', unit: '元', tail: '-5' },
+		{ name: 'marks after a letter without case', head: 'か', unit: '\u3099', tail: '-5' },
+		{ name: 'marks after a cased letter', head: '1e', unit: '\u0300', tail: '-5' },
 	])(
 		'refuses quadratic growth over a long run of $name',
 		{ timeout: 60_000 },
@@ -212,6 +215,21 @@ describe('scanGrounding', () => {
 			).toBeLessThan(10)
 		},
 	)
+
+	it.each([
+		{ name: '16 million letters', head: '', unit: 'a', count: 16_000_000 },
+		{ name: '16 million letters after a digit', head: '1', unit: 'a', count: 16_000_000 },
+		{ name: '16 million Cyrillic letters after a digit', head: '1', unit: 'к', count: 16_000_000 },
+		{ name: '16 million digits', head: '', unit: '7', count: 16_000_000 },
+		{ name: '16 million characters of a list', head: '2', unit: ',1.5', count: 4_000_000 },
+		{ name: '16 million characters of a group', head: '1', unit: ',120', count: 4_000_000 },
+		{ name: '8 million quotation marks', head: '', unit: '"', count: 8_000_000 },
+		{ name: '8 million quotation marks after 元', head: '元', unit: '"', count: 8_000_000 },
+		{ name: '8 million combining marks after か', head: '5か', unit: '\u3099', count: 8_000_000 },
+	])('admits a value that repeats $name', { timeout: 60_000 }, ({ head, unit, count }) => {
+		const text = head + unit.repeat(count)
+		expect(scanGrounding([text], text)).toStrictEqual([])
+	})
 })
 
 describe('collectNumerals', () => {
@@ -277,7 +295,13 @@ describe('normalizeNumeral', () => {
 	it('keeps digits and exponents past the range of a double', () => {
 		expect(normalizeNumeral('12345678901234567891')).toBe('12345678901234567891e0')
 		expect(normalizeNumeral('1e-400')).toBe('1e-400')
-		expect(normalizeNumeral('1.5e99999999999999999999')).toBe('15e99999999999999999998')
+		expect(normalizeNumeral('1.5e99999999999999999999')).toBe('1.5e99999999999999999999')
+		expect(normalizeNumeral('1.5e-0001000000000000000')).toBe('1.5e-0001000000000000000')
+	})
+
+	it('normalizes an exponent of 15 digits and drops leading zeros of an exponent', () => {
+		expect(normalizeNumeral('1.5e999999999999999')).toBe('15e999999999999998')
+		expect(normalizeNumeral(`1e${'0'.repeat(40)}5`)).toBe('1e5')
 	})
 
 	it('returns an opaque key unchanged', () => {

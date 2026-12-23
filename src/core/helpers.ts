@@ -697,37 +697,55 @@ export function buildTicket(options: TicketOptions): Ticket {
 export function collectNumerals(text: string): readonly string[] {
 	const folded = text
 		.replace(/\p{Cf}/gu, '')
-		.replace(/[\uFF0C-\uFF0E\uFF10-\uFF19]/gu, (wide) =>
-			String.fromCharCode(wide.charCodeAt(0) - 0xfee0),
+		.replace(
+			/(?<=[\uFF10-\uFF19])\uFF0C(?=[\uFF10-\uFF19])|[\uFF0D\uFF0E\uFF10-\uFF19]/gu,
+			(wide) => String.fromCharCode(wide.charCodeAt(0) - 0xfee0),
 		)
-	const matches = folded.matchAll(
-		/(?<lead>(?:(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}][.%\u2030\u00B0\u2032\u2033\p{Quotation_Mark}\p{Sc}]?|[\p{Pd}\u2212]|[0-9]\p{Zs}\p{Sc})[-\u2212]\p{Sc}?)?(?:(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}.])\.(?=[0-9]))?)(?<run>(?:(?!(?<=-[0-9]{2})T[0-9]{2}:)[\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B]|(?<=[0-9])[.,](?=[0-9])|(?<=[0-9][eE])[+\-\u2212](?=[0-9]))+)/gu,
-	)
-	return [...matches].flatMap((match): readonly string[] => {
-		const lead = match.groups?.lead ?? ''
-		const run = match.groups?.run ?? ''
-		const end = match.index + lead.length + run.length
+		.split(/(\p{Lo})/u)
+		// Marks after a letter without case are part of it; a modifier letter there reads as a second one.
+		.map((part, index, parts) => {
+			if (index === 0 || index % 2 === 1) return part
+			const head = part.search(/[^\p{M}\p{Lm}]/u)
+			const tail = head === -1 ? part : part.slice(0, head)
+			return `${/\p{Lm}/u.test(tail) ? (parts[index - 1] ?? '') : ''}${part.slice(tail.length)}`
+		})
+		.join('')
+	// The engine throws on a longer loop, so a long run is cut in pieces that join again.
+	const pieces = [
+		...folded.matchAll(
+			/(?:(?!(?<=-[0-9]{2})T[0-9]{2}:)[\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B]|(?<=[0-9])[.,](?=[0-9])|(?<=[0-9][eE])[+\-\u2212](?=[0-9])){1,65536}/gu,
+		),
+	].map((match) => ({ start: match.index, end: match.index + match[0].length }))
+	const ends = pieces.filter(({ end }, index) => end !== pieces[index + 1]?.start)
+	const starts = pieces.filter(({ start }, index) => start !== pieces[index - 1]?.end)
+	const foreign = /^\P{L}|[^\p{L}\p{M}]/u
+	return starts.flatMap(({ start }, order): readonly string[] => {
+		const end = ends[order]?.end ?? folded.length
+		const run = folded.slice(start, end)
+		const lead =
+			/(?:(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}][.%\u2030\u00B0\u2032\u2033\p{Quotation_Mark}\p{Sc}]?|[\p{Pd}\u2212]|[0-9](?:\p{Lo}|\p{Zs}[%\u2030\p{Sc}]))[-\u2212]\p{Sc}?)?(?:(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}.])\.(?=[0-9]))?(?=.$)/u.exec(
+				folded.slice(Math.max(0, start - 12), start + 1),
+			)?.[0] ?? ''
 		const sign = /^[-\u2212]/u.exec(lead)?.[0] ?? ''
 		const written = lead.endsWith('.') ? `.${run}` : run
 		const group =
-			/^(?<numeral>[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?)(?<power>[eE][+\-\u2212]?[0-9]+)?\p{L}*$/u.exec(
+			/^(?<numeral>[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?)(?<power>[eE][+\-\u2212]?[0-9]+)?/u.exec(
 				written,
-			)?.groups
-		if (group?.power !== undefined) return []
-		const row =
-			(folded[match.index - 1] === ',' && !/\p{Sc}/u.test(lead)) ||
-			/^[0-9],(?!\s|$|[-\u2212]?\p{Sc}[-\u2212]?\p{Zs}?\.?[0-9])/u.test(
-				folded.slice(end - 1, end + 8),
 			)
-		if (group?.numeral !== undefined && !row) return [sign + group.numeral]
-		const members = written
-			.split(',')
-			.map(
-				(member) =>
-					/^(?<numeral>(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+\-\u2212]?[0-9]+)?)\p{L}*$/u.exec(
-						member,
-					)?.groups?.numeral,
-			)
+		if (group?.groups?.numeral !== undefined && !foreign.test(written.slice(group[0].length))) {
+			if (group.groups.power !== undefined) return []
+			const row =
+				(folded[start - lead.length - 1] === ',' && !/\p{Sc}/u.test(lead)) ||
+				/^[0-9],(?!\s|$|[\p{Pe}\p{Pf}]|["'](?:[\s.,;:!?\p{Pe}\p{Pf}]|$)|[-\u2212]?\p{Sc}[-\u2212]?\p{Zs}?\.?[0-9])/u.test(
+					folded.slice(end - 1, end + 8),
+				)
+			if (!row) return [sign + group.groups.numeral]
+		}
+		const members = written.split(',').map((member) => {
+			const numeral =
+				/^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+\-\u2212]?[0-9]+)?/u.exec(member)?.[0] ?? ''
+			return numeral === '' || foreign.test(member.slice(numeral.length)) ? undefined : numeral
+		})
 		if (members.every((member) => member !== undefined))
 			return members.map((member, index) => (index === 0 ? sign + member : member))
 		return /(?![0-9])[\p{N}\u207A\u207B]/u.test(run) ? [run] : []
@@ -735,7 +753,7 @@ export function collectNumerals(text: string): readonly string[] {
 }
 
 /**
- * Normalizes one member of {@link collectNumerals}: a number becomes its exact decimal key, and an opaque key such as `2½` is returned unchanged.
+ * Normalizes one member of {@link collectNumerals}: a number becomes its exact decimal key, and an opaque key such as `2½` or a number whose exponent holds more than 15 digits is returned unchanged.
  *
  * @example
  * ```ts
@@ -743,6 +761,7 @@ export function collectNumerals(text: string): readonly string[] {
  * ```
  */
 export function normalizeNumeral(numeral: string): string {
+	if (/[eE][+\-\u2212]?0*[1-9][0-9]{15,}$/u.test(numeral)) return numeral
 	const groups =
 		/^(?<sign>[-\u2212]?)(?<whole>[0-9,]*)(?:\.(?<fraction>[0-9]+))?(?:[eE](?<power>[+\-\u2212]?[0-9]+))?$/u.exec(
 			numeral,
@@ -769,7 +788,8 @@ export function normalizeNumeral(numeral: string): string {
  * no space and no apostrophe groups digits or joins a fraction (`1 000`, `1'250'000`, `2 ½`);
  * an en dash or an em dash never signs a number;
  * a minus after closing markup reads as a sign (`**5**-10` holds 5 and -10);
- * a currency symbol after a digit and one space reads as trailing (`Q3 $-5,000` holds 5000);
+ * a currency symbol or `%` after a digit and one space reads as trailing (`Q3 $-5,000` holds 5000);
+ * a unit of two or more letters without case keeps the minus (`5公里-10公里` holds 5 and -10);
  * a minus before letters, or before a currency symbol and a space, is not read (`-US$5,000`, `-$ 1,200`);
  * the sign of a form such as `-2½` is unverified;
  * a magnitude letter is a unit (`5k` holds 5, `$2.5M` holds 2.5);
@@ -779,13 +799,16 @@ export function scanGrounding(sources: readonly string[], value: unknown): reado
 	const encoded = canonicalStringify(value)
 	if (encoded === undefined)
 		return freezeGraph([{ code: 'UNGROUNDED', field: 'record', message: 'Unencodable record' }])
-	const leaves = [...encoded.matchAll(/"[^"\\]*(?:\\.[^"\\]*)*":?|-?[0-9][^,\]}]*/gu)].flatMap(
-		([leaf]): readonly string[] => {
-			if (leaf.endsWith(':')) return []
-			const decoded = parseJSON(leaf)
-			return [typeof decoded === 'string' ? decoded : leaf]
-		},
-	)
+	const leaves = encoded
+		.replaceAll('\\\\', '\\u005c')
+		.replaceAll('\\"', '\\u0022')
+		.split('"')
+		.flatMap((piece, index, pieces): readonly string[] => {
+			if (index % 2 === 0) return piece.match(/-?[0-9][^,\]}]*/gu) ?? []
+			if (pieces[index + 1]?.startsWith(':')) return []
+			const decoded = parseJSON(`"${piece}"`)
+			return typeof decoded === 'string' ? [decoded] : []
+		})
 	const found = Map.groupBy(
 		sources.flatMap((source) => collectNumerals(source)),
 		(numeral) => normalizeNumeral(numeral),
