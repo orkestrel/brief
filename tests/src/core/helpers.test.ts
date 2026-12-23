@@ -155,13 +155,25 @@ describe('scanGrounding', () => {
 	it.each(GROUNDING_TEXTS)(
 		'admits the held values and refuses the others in $text',
 		({ text, held, refused }) => {
+			const claims = [
+				held.flatMap((entry) => (typeof entry === 'object' ? (entry[0] ?? []) : [entry])),
+				...held.flatMap((entry) => (typeof entry === 'object' ? entry : [])),
+			]
 			expect({
-				keys: collectNumerals(text).map(normalizeNumeral),
-				faults: scanGrounding([text], held),
+				keys: collectNumerals(text)
+					.map((readings) => readings.map((reading) => reading.map(normalizeNumeral)))
+					.flatMap((readings): ReadonlyArray<string | readonly string[][]> =>
+						readings.length === 1 ? readings.flat() : [readings],
+					),
+				unheld: claims.filter((claim) => scanGrounding([text], claim).length > 0),
 				admitted: refused.filter((value) => scanGrounding([text], value).length === 0),
 			}).toStrictEqual({
-				keys: held.map((value) => normalizeNumeral(String(value))),
-				faults: [],
+				keys: held.map((entry) =>
+					typeof entry === 'object'
+						? entry.map((reading) => reading.map((value) => normalizeNumeral(String(value))))
+						: normalizeNumeral(String(entry)),
+				),
+				unheld: [],
 				admitted: [],
 			})
 		},
@@ -179,7 +191,9 @@ describe('scanGrounding', () => {
 	it('grounds every numeral of a text in that text', { timeout: 60_000 }, () => {
 		expect(
 			buildTexts([...'120ae_.,'], 6).filter((text) =>
-				collectNumerals(text).some((numeral) => scanGrounding([text], numeral).length > 0),
+				collectNumerals(text)
+					.flat(2)
+					.some((numeral) => scanGrounding([text], numeral).length > 0),
 			),
 		).toStrictEqual([])
 	})
@@ -203,6 +217,9 @@ describe('scanGrounding', () => {
 		{ name: 'marks after a letter without case', head: 'か', unit: '\u3099', tail: '-5' },
 		{ name: 'marks after a cased letter', head: '1e', unit: '\u0300', tail: '-5' },
 		{ name: 'separate runs', head: '', unit: '1 ', tail: '' },
+		{ name: 'spaced blocks', head: '1', unit: ' 120', tail: '' },
+		{ name: 'dot groups', head: '1', unit: '.120', tail: '' },
+		{ name: 'group members before a last digit', head: '1', unit: ',120', tail: '4' },
 	])(
 		'refuses quadratic growth over a long run of $name',
 		{ timeout: 60_000 },
@@ -225,6 +242,7 @@ describe('scanGrounding', () => {
 		{ name: '16 million exponent digits', head: '1e', unit: '7', count: 16_000_000 },
 		{ name: '16 million characters of a list', head: '2', unit: ',1.5', count: 4_000_000 },
 		{ name: '16 million characters of a group', head: '1', unit: ',120', count: 4_000_000 },
+		{ name: '16 million characters of dot groups', head: '1', unit: '.120', count: 4_000_000 },
 		{ name: '8 million quotation marks', head: '', unit: '"', count: 8_000_000 },
 		{ name: '8 million quotation marks after 元', head: '元', unit: '"', count: 8_000_000 },
 		{ name: '8 million combining marks after か', head: '5か', unit: '\u3099', count: 8_000_000 },
@@ -235,16 +253,20 @@ describe('scanGrounding', () => {
 })
 
 describe('collectNumerals', () => {
-	it('returns each written number without its unit, currency, or context', () => {
+	it('returns every reading of each written number without its unit, currency, or context', () => {
 		expect(collectNumerals('-$1,200.50 and 701.6m, .5 or 2e-5')).toStrictEqual([
-			'-1,200.50',
-			'701.6',
-			'.5',
-			'2e-5',
+			[['-1,200.50'], ['-1', '200.50']],
+			[['701.6']],
+			[['.5']],
+			[['2e-5']],
 		])
-		expect(collectNumerals('true,\u22125,120,clean')).toStrictEqual(['\u22125', '120'])
-		expect(collectNumerals('１２０')).toStrictEqual(['120'])
-		expect(collectNumerals('2½ of A12')).toStrictEqual(['2½'])
+		expect(collectNumerals('true,\u22125,120,clean')).toStrictEqual([
+			[['\u22125,120'], ['\u22125', '120'], ['\u22125.120']],
+		])
+		expect(collectNumerals('1.234,56')).toStrictEqual([[['1.234', '56'], ['1,234.56']]])
+		expect(collectNumerals('1 250 000')).toStrictEqual([[['1'], ['1250000']], [['250']], [['000']]])
+		expect(collectNumerals('１２０')).toStrictEqual([[['120']]])
+		expect(collectNumerals('2½ of A12')).toStrictEqual([[['2½']]])
 		expect(collectNumerals('')).toStrictEqual([])
 		expect(collectNumerals('no number')).toStrictEqual([])
 	})
@@ -252,7 +274,7 @@ describe('collectNumerals', () => {
 	it('returns the reading of one run of 8 million characters', { timeout: 60_000 }, () => {
 		const list = `${'1.5,'.repeat(2_000_000)}2`
 		expect(collectNumerals('a'.repeat(8_000_000))).toStrictEqual([])
-		expect(collectNumerals(list).join(',') === list).toBe(true)
+		expect(collectNumerals(list).flat(2).join(',') === list).toBe(true)
 	})
 
 	it('returns every digit of a run or none of them', { timeout: 60_000 }, () => {
@@ -264,15 +286,19 @@ describe('collectNumerals', () => {
 		expect(runs).toContain('1.2,0a')
 		expect(runs).toContain('1,200e1')
 		expect(
-			runs.filter((text) => {
-				const digits = collectNumerals(text)
-					.join('')
-					.replaceAll(/[^0-9]/gu, '')
-				return digits !== '' && digits !== text.replaceAll(/[^0-9]/gu, '')
-			}),
+			runs.filter((text) =>
+				collectNumerals(text)
+					.flat()
+					.some(
+						(reading) =>
+							reading.join('').replaceAll(/[^0-9]/gu, '') !== text.replaceAll(/[^0-9]/gu, ''),
+					),
+			),
 		).toStrictEqual([])
 		expect(
-			texts.filter((text) => /^[0-9]+$/u.test(text) && collectNumerals(text).join(' ') !== text),
+			texts.filter(
+				(text) => /^[0-9]+$/u.test(text) && collectNumerals(text).flat(2).join(' ') !== text,
+			),
 		).toStrictEqual([])
 	})
 })

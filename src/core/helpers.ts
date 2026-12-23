@@ -35,6 +35,7 @@ import {
 import { freezeGraph, snapshotBrief, snapshotBriefEntry, snapshotBriefRecord } from './cloners.js'
 import {
 	BRIEF_ACCESSES,
+	CURRENCY_CODES,
 	DEFAULT_TICKET_CEILING,
 	FNV64_MASK,
 	FNV64_OFFSET,
@@ -687,14 +688,14 @@ export function buildTicket(options: TicketOptions): Ticket {
 }
 
 /**
- * Collects every number `text` writes, without units or currency, reading each run of cased letters and digits whole or not at all.
+ * Collects the readings of every number `text` writes: one entry for each written run, each reading as its numerals without units or currency, the first reading being the one a value claims.
  *
  * @example
  * ```ts
- * collectNumerals('701.6m, -$1,200 and A12') // ['701.6', '-1,200']
+ * collectNumerals('5,120 and -3') // [[['5,120'], ['5', '120'], ['5.120']], [['-3']]]
  * ```
  */
-export function collectNumerals(text: string): readonly string[] {
+export function collectNumerals(text: string): ReadonlyArray<ReadonlyArray<readonly string[]>> {
 	const folded = text
 		.replace(/[\p{Cf}\p{Variation_Selector}]/gu, '')
 		.replace(/[\u2010\u2011\uFE63]/gu, '-')
@@ -706,11 +707,15 @@ export function collectNumerals(text: string): readonly string[] {
 		// Marks after a letter without case are part of it; a modifier letter there reads as a second one.
 		.map((part, index, parts) => {
 			if (index === 0 || index % 2 === 1) return part
-			const head = part.search(/[^\p{M}\p{Lm}]/u)
+			const head = part.search(/[^\p{M}\p{Lm}\u309B\u309C]/u)
 			const tail = head === -1 ? part : part.slice(0, head)
 			return `${/\p{Lm}/u.test(tail) ? (parts[index - 1] ?? '') : ''}${part.slice(tail.length)}`
 		})
 		.join('')
+		// A code that touches the digits gains a currency symbol, so every later test reads it as `US$500`.
+		.replace(/(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B])[A-Z]{3}(?=[0-9])/gu, (letters) =>
+			CURRENCY_CODES.includes(letters) ? `${letters}\u00A4` : letters,
+		)
 	// The engine throws on a loop of millions of characters, so a long run is cut in pieces that join again.
 	const pieces = [
 		...folded.matchAll(
@@ -720,41 +725,105 @@ export function collectNumerals(text: string): readonly string[] {
 	const ends = pieces.filter(({ end }, index) => end !== pieces[index + 1]?.start)
 	const starts = pieces.filter(({ start }, index) => start !== pieces[index - 1]?.end)
 	const foreign = /^\P{L}|[^\p{L}\p{M}]/u
-	return starts.flatMap(({ start }, order): readonly string[] => {
+	const chains = new Map(
+		[
+			...folded.matchAll(
+				/(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B.]|[0-9],)[1-9][0-9]{0,2}(?:[ '\u00A0\u2009\u202F\u2019][0-9]{3})+(?![0-9])/gu,
+			),
+		].map((match): readonly [number, string] => [match.index, match[0]]),
+	)
+	return starts.flatMap(({ start }, order): ReadonlyArray<ReadonlyArray<readonly string[]>> => {
 		const end = ends[order]?.end ?? folded.length
 		const run = folded.slice(start, end)
-		const lead =
-			/(?:(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}][.%\uFF05\u2030\u2032\u2033\p{Quotation_Mark}\p{Sc}\p{So}\p{Lo}]?|[\p{Pd}\u2212]|[0-9]\p{Zs}[%\uFF05\u2030\p{Sc}\p{So}\p{Lo}])[-\u2212]\p{Sc}?)?(?:(?<![\p{L}\p{M}\p{N}_\u207A\u207B\p{Pe}.])\.(?=[0-9]))?(?=.$)/u.exec(
-				folded.slice(Math.max(0, start - 12), start + 1),
-			)?.[0] ?? ''
-		const sign = /^[-\u2212]/u.exec(lead)?.[0] ?? ''
-		const written = lead.endsWith('.') ? `.${run}` : run
-		const group =
-			/^(?<numeral>[1-9][0-9]{0,2}(?:,[0-9]{3})+(?:\.[0-9]+)?)(?<power>[eE][+\-\u2212]?[0-9]+)?/u.exec(
-				written,
+		const before = folded
+			.slice(Math.max(0, start - 24), start)
+			// Capital letters of no code read as any other letters.
+			.replace(/\p{Lu}{3}(?=\p{Zs}\.?$)/u, (letters) =>
+				CURRENCY_CODES.includes(letters) ? letters : letters.toLowerCase(),
 			)
-		if (group?.groups?.numeral !== undefined && !foreign.test(written.slice(group[0].length))) {
-			if (group.groups.power !== undefined) return []
-			const row =
-				(folded[start - lead.length - 1] === ',' && !/\p{Sc}/u.test(lead)) ||
-				/^[0-9],(?!\s|$|[\p{Pe}\p{Pf}]|["'](?:[\s.,;:!?\p{Pe}\p{Pf}]|$)|[-\u2212]?\p{Sc}[-\u2212]?\p{Zs}?\.?[0-9])/u.test(
-					folded.slice(end - 1, end + 8),
+		const lead =
+			/(?<sign>[-\u2212\u2013])?(?<currency>\p{Sc}|\p{Lu}{0,3}\p{Sc}\p{Zs}?|\p{Lu}{3}\p{Zs})?(?<dot>(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}.])\.)?$/u.exec(
+				before,
+			)
+		const left = before.slice(0, lead?.index)
+		const sign = lead?.groups?.sign ?? ''
+		const currency = lead?.groups?.currency ?? ''
+		const joined =
+			/(?:[\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B\p{Pe}]|(?:\p{Pe}|\p{N}[\p{L}\p{M}]{0,3}[.%\uFF05\u2030\u2032\u2033\p{Quotation_Mark}\p{Sc}\p{So}]?)[.%\uFF05\u2030\u2032\u2033\p{Quotation_Mark}\p{Sc}\p{So}]|[0-9]\p{Zs}?\p{Lo}|[0-9]\p{Zs}[%\uFF05\u2030\p{So}])$/u.test(
+				left,
+			)
+		const either =
+			/[\p{Lu}\p{Zs}]/u.test(currency) ||
+			/(?:[\p{L}\p{M}\p{N}_\u207A\u207B\p{Pe}][.%\uFF05\u2030\u2032\u2033\p{Quotation_Mark}\p{Sc}\p{So}*~`]{0,4}|[\p{Pd}\u2212]|[0-9]\p{Zs}\p{Sc})$/u.test(
+				left,
+			)
+		const bracketed =
+			sign === '' &&
+			/(?<![\p{LC}\p{Lm}\p{M}\p{N}_\u207A\u207B])\($/u.test(left) &&
+			/^[%\p{Sc}]?\)/u.test(folded.slice(end, end + 2)) &&
+			(/[.,]/u.test(run) || /\p{Sc}/u.test(currency))
+		const signs = [
+			...(sign === '' || sign === '\u2013' || joined ? [''] : [sign]),
+			...(bracketed || (sign === '\u2013' && !joined) ? ['-'] : []),
+			...(/[-\u2212]/u.test(sign) && !joined && either ? [''] : []),
+		]
+		const texts =
+			lead?.groups?.dot === undefined
+				? [run]
+				: [...(/\p{Lo}\.$/u.test(before) ? [run] : []), `.${run}`]
+		const chain = chains.get(start) ?? ''
+		const digits = chain.replace(/[^0-9]/gu, '')
+		const tail =
+			chain === ''
+				? ''
+				: folded.slice(start + chain.length, ends[order + chain.length - digits.length]?.end)
+		const fraction = /^[.,][0-9]+/u.exec(tail)?.[0] ?? ''
+		const whole =
+			new Set(chain.match(/[^0-9]/gu)).size === 1 && !foreign.test(tail.slice(fraction.length))
+		const cuts = [
+			...texts.flatMap((written) => {
+				// An apostrophe never stands in a run, so it marks a comma inside a group.
+				const grouped = written.replace(
+					/(?<=^|,)[1-9][0-9]{0,2}(?:,[0-9]{3})+(?![0-9]|(?:\.[0-9]+)?[eE][+\-\u2212]?[0-9])/gu,
+					(group) => group.replaceAll(',', "'"),
 				)
-			if (!row) return [sign + group.groups.numeral]
-		}
-		const members = written.split(',').map((member) => {
-			const numeral =
-				/^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+\-\u2212]?[0-9]+)?/u.exec(member)?.[0] ?? ''
-			return numeral === '' || foreign.test(member.slice(numeral.length)) ? undefined : numeral
+				return [
+					grouped.split(','),
+					...(/'(?!0)/u.test(grouped) ? [grouped.split(/,|'(?!0)/u)] : []),
+					...(/[.,]/u.test(written)
+						? [[written.replace(/[.,]/gu, (mark) => (mark === ',' ? '.' : ','))]]
+						: []),
+				]
+			}),
+			...(whole ? [[digits + fraction.replace(',', '.')]] : []),
+		]
+		const readings = cuts.flatMap((members): ReadonlyArray<readonly string[]> => {
+			const numerals = members.flatMap((member): readonly string[] => {
+				const numeral =
+					/^(?:[1-9][0-9]{0,2}(?:[,'][0-9]{3})+(?:\.[0-9]+)?|(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)(?:[eE][+\-\u2212]?[0-9]+)?)/u.exec(
+						member,
+					)?.[0] ?? ''
+				return numeral === '' || foreign.test(member.slice(numeral.length))
+					? []
+					: [numeral.replaceAll("'", ',')]
+			})
+			return numerals.length === members.length ? [numerals] : []
 		})
-		if (members.every((member) => member !== undefined))
-			return members.map((member, index) => (index === 0 ? sign + member : member))
-		return /(?![0-9])[\p{N}\u207A\u207B]/u.test(run) ? [run] : []
+		if (readings.length === 0) return /(?![0-9])[\p{N}\u207A\u207B]/u.test(run) ? [[[run]]] : []
+		return [
+			signs.flatMap((mark) =>
+				readings
+					.filter((numerals) => !bracketed || mark === '' || numerals.length === 1)
+					.map((numerals) =>
+						numerals.map((numeral, index) => (index === 0 ? mark + numeral : numeral)),
+					),
+			),
+		]
 	})
 }
 
 /**
- * Normalizes one member of {@link collectNumerals}: a number becomes its exact decimal key, and an opaque key such as `2½` or a number whose exponent holds more than 15 digits after its leading zeros is returned unchanged.
+ * Normalizes one numeral of {@link collectNumerals}: a number becomes its exact decimal key, and an opaque key such as `2½` or a number whose exponent holds more than 15 digits after its leading zeros is returned unchanged.
  *
  * @example
  * ```ts
@@ -780,18 +849,30 @@ export function normalizeNumeral(numeral: string): string {
 
 /**
  * Verifies every number in the strings and numbers of `value` appears in `sources` at least as often.
- * Limits: a row of two numbers whose second has 3 digits (`5,120`) reads as one group;
- * a run that is no number is unverified (`A13`, `1.2.4`, `USD5,200`);
+ * A form in `sources` that can be read two ways holds every reading, each number as often as one reading writes it:
+ * a comma or a dot between digits (`5,120` holds 5120, 5 and 120, and 5.12; `1.234` holds 1.234 and 1234);
+ * a space or an apostrophe before 3 digits (`1 000` also holds 1000);
+ * a dot after a letter without case (`図.5` holds 5 and 0.5);
+ * a hyphen after a word without case, after a mark that follows a word or closing markup, after a dash,
+ * after a digit, a space, and a currency symbol, or before a currency code or a spaced currency symbol
+ * (`US$-5`, `**5**-10`, `-US$5,000`);
+ * an en dash that touches no number, cased letter, or closing bracket before it;
+ * parentheses around an amount (`(5,000)` holds 5000 and -5000).
+ * A string in `value` claims one reading: the group, with its written minus.
+ * Limits: a run that is no number is unverified (`A13`, `1.2.4`), except after a member of `CURRENCY_CODES` (`USD500` holds 500);
+ * a word that is a member of `CURRENCY_CODES` reads as the code (`TOP10` holds 10);
  * a member such as `A12` directly before a comma and a digit hides every number of that run (`A12,500,9.5`);
  * a number in words is unverified; a number in digits outside ASCII and full-width is one exact text;
  * a number that is not finite claims nothing;
  * a number broken across a line break reads as its parts;
- * no space and no apostrophe groups digits or joins a fraction (`1 000`, `1'250'000`, `2 ½`);
- * an en dash or an em dash never signs a number;
- * a minus after closing markup reads as a sign (`**5**-10` holds 5 and -10);
- * a currency symbol or `%` after a digit and one space reads as trailing (`Q3 $-5,000` holds 5000);
- * a unit of two or more letters without case keeps the minus (`5公里-10公里` holds 5 and -10);
- * a minus before letters, or before a currency symbol and a space, is not read (`-US$5,000`, `-$ 1,200`);
+ * a chain of 3-digit blocks reads whole or as its parts, never as a shorter group (`1 250 000` holds no 1250);
+ * a block that starts with 0 belongs to the number before it (`5,000` holds no 0);
+ * groups of 2 digits are not read (`1,00,000`);
+ * parentheses do not sign a number without a comma, a dot, a currency symbol, or a currency code that touches it (`(500)`);
+ * an em dash and a minus after the number never sign (`5,000-`);
+ * a hyphen after a cased letter or a closing bracket never signs (`CHF-5.00`, `(a)-5`);
+ * a minus after a closing tag reads as a sign alone (`<b>5</b>-10`);
+ * no space joins a fraction (`2 ½`);
  * the sign of a form such as `-2½` is unverified;
  * a magnitude letter is a unit (`5k` holds 5, `$2.5M` holds 2.5);
  * a number in an object key is unverified.
@@ -808,19 +889,28 @@ export function scanGrounding(sources: readonly string[], value: unknown): reado
 			if (index % 2 === 0) return piece.match(/-?[0-9][^,\]}]*/gu) ?? []
 			if (pieces[index + 1]?.startsWith(':')) return []
 			const decoded = parseJSON(`"${piece}"`)
-			return typeof decoded === 'string' ? [decoded] : []
+			return typeof decoded === 'string'
+				? collectNumerals(decoded).flatMap(([reading]) => reading ?? [])
+				: []
 		})
 	const found = Map.groupBy(
-		sources.flatMap((source) => collectNumerals(source)),
-		(numeral) => normalizeNumeral(numeral),
+		sources
+			.flatMap((source) => collectNumerals(source))
+			.flatMap((readings) => {
+				const tallies = readings.map((reading) =>
+					Map.groupBy(reading, (numeral) => normalizeNumeral(numeral)),
+				)
+				return [...new Set(tallies.flatMap((tally) => [...tally.keys()]))].map((key) => ({
+					key,
+					count: Math.max(...tallies.map((tally) => tally.get(key)?.length ?? 0)),
+				}))
+			}),
+		({ key }) => key,
 	)
-	const claimed = Map.groupBy(
-		leaves.flatMap((leaf) => collectNumerals(leaf)),
-		(numeral) => normalizeNumeral(numeral),
-	)
+	const claimed = Map.groupBy(leaves, (numeral) => normalizeNumeral(numeral))
 	return freezeGraph(
 		[...claimed].flatMap(([key, numerals]): readonly BriefFault[] =>
-			(found.get(key)?.length ?? 0) < numerals.length
+			(found.get(key) ?? []).reduce((sum, { count }) => sum + count, 0) < numerals.length
 				? [{ code: 'UNGROUNDED', field: 'record', message: numerals[0] ?? key }]
 				: [],
 		),

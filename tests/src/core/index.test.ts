@@ -31,6 +31,7 @@ const EXPECTED_RUNTIME_EXPORTS = Object.freeze(
 		'BRIEF_WIRE_DECISIONS',
 		'BriefError',
 		'BriefTracker',
+		'CURRENCY_CODES',
 		'DEFAULT_TICKET_CEILING',
 		'EMPTY_ENTRIES',
 		'FNV64_MASK',
@@ -111,7 +112,7 @@ const EXPECTED_RUNTIME_EXPORTS = Object.freeze(
 describe('@orkestrel/brief barrel exports and end-to-end contract workflow', () => {
 	it('exposes the public runtime API surface', () => {
 		expect(Object.keys(barrel).sort()).toEqual(EXPECTED_RUNTIME_EXPORTS)
-		expect(Object.keys(barrel)).toHaveLength(86)
+		expect(Object.keys(barrel)).toHaveLength(87)
 		expect('createBriefCompiler' in barrel).toBe(false)
 		expect('createBriefManager' in barrel).toBe(false)
 	})
