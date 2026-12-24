@@ -1,6 +1,6 @@
 {
 	"name": "@orkestrel/brief",
-	"version": "0.0.36",
+	"version": "0.0.37",
 	"description": "Sparse, content-addressed work contracts with deterministic status folding, scratch micro-tickets, and fail-closed wire admission.",
 	"keywords": [
 		"agent",
